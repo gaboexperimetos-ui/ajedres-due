@@ -30,6 +30,9 @@ monitor: va por el ATmega16U2 que hace de puente USB-serie. El **Native** pasa
 
 ## Comandos
 
+Flasheo paso a paso (conector, FQBN, permisos, `bossac` a mano y verificacion):
+`docs/notes/FLASH.md`.
+
 ```bash
 make due          # compila blink/blink.ino
 make due-upload   # compila y sube por /dev/ttyACM0
@@ -58,17 +61,24 @@ El USB nativo es un dispositivo compuesto con tres funciones:
   genera en `chess/msc_image.h` con `tools/mkfat.py` al compilar; no se
   escribe en la unidad.
 
-Estos atajos se usan desde la raiz del proyecto:
+Estos atajos se usan desde la raiz del proyecto (`boards.txt` del core
+`arduino:sam` llama **Programming** a `arduino_due_x_dbg` y **Native** a
+`arduino_due_x`; el default del Makefile es Programming):
 
 ```bash
-make chess               # compila el firmware (USB nativo)
-make chess-upload        # lo sube por el USB nativo
-make chess-programming   # lo sube por el puerto de programacion
+make chess-upload-native # subir el firmware por el USB nativo  -> arduino_due_x
+make chess-upload        # subirlo por el puerto de programacion -> arduino_due_x_dbg
+make chess-native        # solo compilar, FQBN nativo
 make check               # motor + MSC + teclado + FAT12 + lanzadores en el PC
 make mock                # tipa el firmware contra cabeceras simuladas (sin placa)
 make fat                 # regenera chess/msc_image.h y web/ajedrez.img
 make desktop             # Linux: instala app, acceso directo y auto-apertura al conectar USB
 ```
+
+Cambiar de conector solo cambia como entra el binario en la flash (bossac por
+SAM-BA). El firmware resultante es el mismo y **las tres funciones USB (CDC +
+HID + MSC) solo aparecen conectando el conector Native**; por el Programming hay
+puerto serie pero ni unidad ni teclado.
 
 Variables del firmware (afectan al binario, no son de ejecucion):
 `KBD_LAYOUT=la|es|us` (distribucion fisica del teclado del PC destino, defecto

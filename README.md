@@ -139,7 +139,8 @@ make chess-upload-native KBD_DISABLE=1    # sin tecleado automatico
 Si aun asi no se abre, en Windows queda el registro `%TEMP%\ajedrez-due.log`
 (que puerto COM abrio y por que fallo) y la via manual: abrir la unidad y
 ejecutar `ABRIR.CMD`. Que se revisó y se corrigió para Windows esta anotado en
-`docs/notes/WINDOWS-USB.md`.
+`docs/notes/WINDOWS-USB.md`. Pasos concretos de flasheo (conector,
+FQBN, permisos, bossac a mano) en `docs/notes/FLASH.md`.
 
 Acceso al puerto: tu usuario no está en `uucp`, así que la subida da
 `Permission denied`. Instala la regla incluida (una vez, con sudo):
