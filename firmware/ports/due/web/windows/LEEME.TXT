@@ -1,0 +1,18 @@
+AJEDREZ - Arduino Due
+
+Si el tablero no se abrio solo:
+
+Windows:
+  1. Abre esta unidad en el Explorador.
+  2. Haz doble clic en ABRIR.CMD.
+  3. Espera unos segundos. Se abre una ventana minimizada de PowerShell;
+     no la cierres mientras juegas.
+
+Linux:
+  Abre una terminal y ejecuta:
+    sh /run/media/$USER/AJEDREZ/ABRIR.SH
+  (si la unidad esta en /media, usa /media/$USER/AJEDREZ/ABRIR.SH).
+  No hay que instalar nada. Si el puerto de la Due no da permiso, aparece
+  una vez el dialogo de administrador para habilitar /dev/ttyACM0.
+
+La unidad es de solo lectura.

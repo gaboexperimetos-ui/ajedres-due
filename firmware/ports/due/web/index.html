@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ajedrez Due</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <h1>Ajedrez <span>Due</span></h1>
+        <p class="sub">Motor en la Arduino Due por USB nativo · 5 niveles</p>
+      </div>
+      <div id="conn" class="pill">Desconectada</div>
+    </header>
+
+    <section class="layout">
+      <div class="board-frame">
+        <div id="board" class="board" role="group" aria-label="Tablero de ajedrez"></div>
+      </div>
+
+      <aside class="panel">
+        <button id="connect" class="btn primary" type="button">Conectar Due (USB)</button>
+
+        <div class="field">
+          <span class="label">Modo de juego</span>
+          <div class="seg modes" id="mode" role="group" aria-label="Modo de juego">
+            <button type="button" class="opt" data-mode="hvm" aria-pressed="true">Humano vs Máquina</button>
+            <button type="button" class="opt" data-mode="mvm" aria-pressed="false">Máquina vs Máquina</button>
+            <button type="button" class="opt" data-mode="hvh" aria-pressed="false">Humano vs Humano</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <span class="label">Dificultad</span>
+          <div class="levels" id="level" role="group" aria-label="Dificultad">
+            <button type="button" class="opt" data-level="1" aria-pressed="false"><b>1</b><small>Princ.</small></button>
+            <button type="button" class="opt" data-level="2" aria-pressed="false"><b>2</b><small>Casual</small></button>
+            <button type="button" class="opt" data-level="3" aria-pressed="true"><b>3</b><small>Club</small></button>
+            <button type="button" class="opt" data-level="4" aria-pressed="false"><b>4</b><small>Avanz.</small></button>
+            <button type="button" class="opt" data-level="5" aria-pressed="false"><b>5</b><small>Fuerte</small></button>
+          </div>
+        </div>
+
+        <div class="field" id="sideField">
+          <span class="label">Juego con</span>
+          <div class="seg" id="side" role="group" aria-label="Juego con">
+            <button type="button" class="opt" data-side="w" aria-pressed="true">Blancas</button>
+            <button type="button" class="opt" data-side="b" aria-pressed="false">Negras</button>
+          </div>
+        </div>
+
+        <div class="row">
+          <button id="new" class="btn" type="button">Nueva</button>
+          <button id="flip" class="btn" type="button">Girar</button>
+          <button id="undo" class="btn" type="button">Deshacer</button>
+        </div>
+
+        <div id="status" class="status" role="status" aria-live="polite"></div>
+        <div id="hint" class="hint" role="alert" hidden></div>
+        <div id="moves" class="moves" aria-label="Jugadas"></div>
+
+        <details class="help">
+          <summary>¿Cómo conectar?</summary>
+          <ol>
+            <li>Sube el firmware: <code>make chess-upload-native</code> (o por el puerto de programación).</li>
+            <li>Conecta el <strong>USB nativo</strong>: aparece la unidad <strong>AJEDREZ</strong> y la Due escribe la orden HID que abre el tablero (<code>ABRIR.CMD</code> en Windows; <code>ABRIR.SH</code> en Linux).</li>
+            <li>En Windows, <code>ABRIR.CMD</code> levanta un servidor local (PowerShell minimizado), abre Edge/Chrome en modo app y se conecta solo a la Due por el puerto serie; no hace falta internet.</li>
+            <li>En Linux, <code>ABRIR.SH</code> arranca <code>SERVIDOR.PY</code> (Python 3 estándar), abre el navegador por defecto y se conecta sola; si falta permiso del puerto, pide la contraseña con polkit.</li>
+            <li>Si abres la web por <code>make web</code> o GitHub Pages (sin el servidor local), la primera vez pulsa <strong>Conectar Due (USB)</strong> para autorizar Web Serial; después reconecta solo.</li>
+            <li>En Linux, si no aparece el puerto, instala <code>scripts/99-arduino-due.rules</code> y reconecta.</li>
+          </ol>
+        </details>
+      </aside>
+    </section>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

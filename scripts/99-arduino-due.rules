@@ -1,0 +1,6 @@
+# Arduino Due: acceso al puerto serie sin sudo para el usuario de la sesion.
+# dialout es el grupo serie habitual; uaccess cubre escritorios con seat.
+# 003d/003e: Due normal (programacion / USB nativo). 6124: bootloader SAM-BA.
+SUBSYSTEM=="tty", ATTRS{idVendor}=="2341", ATTRS{idProduct}=="003d", MODE="0660", GROUP="dialout", TAG+="uaccess"
+SUBSYSTEM=="tty", ATTRS{idVendor}=="2341", ATTRS{idProduct}=="003e", MODE="0660", GROUP="dialout", TAG+="uaccess"
+SUBSYSTEM=="tty", ATTRS{idVendor}=="03eb", ATTRS{idProduct}=="6124", MODE="0660", GROUP="dialout", TAG+="uaccess"

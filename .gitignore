@@ -1,0 +1,30 @@
+# Compilación
+firmware/build/
+build/
+*.o
+*.obj
+*.elf
+*.bin
+*.hex
+*.uf2
+*.map
+*.lst
+
+# Toolchains instalados localmente
+tools/*
+!tools/.gitkeep
+!tools/README.md
+
+# Editores
+.vscode/
+.idea/
+*.swp
+*~
+
+# Sistema
+.DS_Store
+Thumbs.db
+
+# Python
+__pycache__/
+*.pyc

@@ -1,0 +1,74 @@
+# Atajos de la raiz de Proyectos.
+
+APP     ?= plantilla
+DUE_DIR := firmware/ports/due
+DETECT  := scripts/detect-mcu.sh
+
+.PHONY: help detect test due due-upload monitor tree clean chess chess-upload chess-native chess-upload-native check web desktop chess-book
+# EXTRA: defines extra de compilacion, ej. EXTRA=-DKBD_DISABLE=1
+
+help:
+	@echo "make detect      - Detecta el microcontrolador conectado"
+	@echo "make test        - Compila y ejecuta $(APP) en el PC"
+	@echo "make due         - Compila el blink para la Arduino Due"
+	@echo "make due-upload  - Sube el blink a la Due en /dev/ttyACM0"
+	@echo "make chess       - Compila el motor de ajedrez para la Due"
+	@echo "make chess-upload- Sube el motor por el puerto de programacion"
+	@echo "make chess-native- Compila el motor con el FQBN del USB nativo"
+	@echo "make chess-upload-native- Sube el motor por el USB nativo"
+	@echo "make chess-book  - Reentrena el libro de aperturas por autojuego"
+	@echo "make check       - Perft + protocolo del motor en el PC"
+	@echo "make web         - Sirve el tablero web en http://localhost:8000"
+	@echo "make desktop     - Instala la app, el acceso directo y la auto-apertura USB"
+	@echo "make monitor     - Abre el monitor serie a 115200"
+	@echo "make tree        - Muestra el arbol de carpetas"
+	@echo "make clean       - Borra los artefactos de compilacion"
+	@echo ""
+	@echo "Variables: APP=$(APP)"
+
+detect:
+	@./$(DETECT)
+
+test:
+	@$(MAKE) -C firmware/apps/$(APP) test
+
+due:
+	@$(MAKE) -C $(DUE_DIR) test
+
+due-upload:
+	@$(MAKE) -C $(DUE_DIR) upload
+
+chess:
+	@$(MAKE) -C $(DUE_DIR) compile SKETCH=chess
+
+chess-upload:
+	@$(MAKE) -C $(DUE_DIR) upload SKETCH=chess
+
+chess-native:
+	@$(MAKE) -C $(DUE_DIR) compile SKETCH=chess FQBN=arduino:sam:arduino_due_x EXTRA="$(EXTRA)"
+
+chess-upload-native:
+	@$(MAKE) -C $(DUE_DIR) upload SKETCH=chess FQBN=arduino:sam:arduino_due_x EXTRA="$(EXTRA)"
+
+chess-book:
+	@$(MAKE) -C $(DUE_DIR) book
+
+check:
+	@$(MAKE) -C $(DUE_DIR) check
+
+web:
+	@echo "Abre http://localhost:8000 en Chrome o Edge (Ctrl+C para parar)."
+	@python3 -m http.server 8000 --directory $(DUE_DIR)/web
+
+desktop:
+	@./scripts/install-desktop.sh
+
+monitor:
+	@$(MAKE) -C $(DUE_DIR) monitor
+
+tree:
+	@find . -type d -not -path './.git*' -not -path './firmware/build*' | sort
+
+clean:
+	@rm -rf firmware/build
+	@echo "Limpio."
