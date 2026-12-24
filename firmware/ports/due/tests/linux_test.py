@@ -52,8 +52,28 @@ def main():
     for target in server.FILES.values():
         assert target in names, target
 
+    check_reply_filtering()
     print("Linux OK")
     return 0
+
+
+def check_reply_filtering():
+    """port_cmd tiene que devolver la respuesta del comando, no lo primero que llegue."""
+    from importlib.machinery import SourceFileLoader
+
+    srv = SourceFileLoader("servidor_py", str(ROOT / "web" / "linux" / "SERVIDOR.PY")).load_module()
+    pick, exp = srv.pick_reply, srv.expected_for
+    assert pick(["DBG kbd la win+run", "pos 0 0 rnbq w K - 0 1", "pong"], exp("ping")) == "pong"
+    assert pick(["pong"], exp("ping")) == "pong"
+    assert pick(["best e2e4 0 0 rnbq"], exp("ping")) is None, "una cola caducada no vale como pong"
+    assert pick(["DBG kbd us win+run", "", "pos 0 0 x"], exp("new")) == "pos 0 0 x"
+    assert pick(["err illegal"], exp("move e2e4")) == "err illegal"
+    assert pick(["moves e2e4 e2e3"], exp("legal e2")) == "moves e2e4 e2e3"
+    assert pick(["best e2e4 0 0 rnbq"], exp("go 5")) == "best e2e4 0 0 rnbq"
+    assert exp("ping") == ("pong",), exp("ping")
+    assert "err" in exp("go 4") and "best" in exp("go 4")
+    assert set(exp("kbd off")) >= {"pong", "pos"}, "comando desconocido: aceptar cualquier respuesta"
+    assert pick([], exp("ping")) is None
 
 
 if __name__ == "__main__":

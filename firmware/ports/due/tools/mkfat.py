@@ -13,7 +13,7 @@ WINDOWS = WEB / "windows"
 DEFAULT_HEADER = ROOT / "chess" / "msc_image.h"
 DEFAULT_IMAGE = ROOT / "web" / "ajedrez.img"
 
-IMAGE_SIZE = 64 * 1024
+IMAGE_SIZE = 128 * 1024
 SECTOR = 512
 SECTORS_PER_CLUSTER = 1
 RESERVED = 1
