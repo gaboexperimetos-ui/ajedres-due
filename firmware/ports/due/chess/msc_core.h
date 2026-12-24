@@ -8,6 +8,7 @@ struct MscReply {
   uint32_t data_len;
   uint32_t expected;
   bool data_out;
+  bool media_read;  // se sirvieron datos de la imagen: el SO esta montando
   uint8_t status;
 };
 

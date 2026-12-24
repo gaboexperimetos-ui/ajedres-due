@@ -51,6 +51,38 @@ int main() {
   make_cbw(cbw, read10, 10, 1024, true);
   msc_scsi_command(cbw, image, sizeof(image), scratch, sizeof(scratch), &r, &sense);
   check("read10", r.status == 0 && r.data_len == 1024 && r.data == image + 512);
+  // media_read es lo que usa chess.ino para teclear apenas el SO monta la unidad,
+  // en lugar de esperar un margen fijo a ciegas.
+  check("read10 marca lectura de medio", r.media_read);
+  uint8_t inq6[6] = {0x12, 0, 0, 0, 36, 0};
+  make_cbw(cbw, inq6, 6, 36, true);
+  msc_scsi_command(cbw, image, sizeof(image), scratch, sizeof(scratch), &r, &sense);
+  check("inquiry no cuenta como lectura", r.status == 0 && !r.media_read);
+  uint8_t tur6[6] = {0x00, 0, 0, 0, 0, 0};
+  make_cbw(cbw, tur6, 6, 0, false);
+  msc_scsi_command(cbw, image, sizeof(image), scratch, sizeof(scratch), &r, &sense);
+  check("test unit ready no cuenta como lectura", r.status == 0 && !r.media_read);
+
+  // READ(6): lo que manda Linux cuando el LBA y el conteo caben en 24/8 bits.
+  uint8_t read6[6] = {0x08, 0, 0, 1, 2, 0};  // LBA 1 (MSB primero), 2 sectores
+  make_cbw(cbw, read6, 6, 1024, true);
+  msc_scsi_command(cbw, image, sizeof(image), scratch, sizeof(scratch), &r, &sense);
+  check("read6", r.status == 0 && r.data_len == 1024 && r.data == image + 512 && r.media_read);
+  read6[4] = 0;  // conteo 0 = 256 bloques segun SPC, no cero bloques
+  make_cbw(cbw, read6, 6, 256 * 512, true);
+  msc_scsi_command(cbw, image, sizeof(image), scratch, sizeof(scratch), &r, &sense);
+  check("read6 desborda", r.status == 1 && sense == 0x05 && !r.media_read);
+
+  // READ(16): Windows lo usa con dispositivos que se declaran SPC-2 o
+  // superiores, y aqui el INQUIRY dice 0x04.
+  uint8_t read16[16] = {0x88, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0};
+  make_cbw(cbw, read16, 16, 1024, true);
+  msc_scsi_command(cbw, image, sizeof(image), scratch, sizeof(scratch), &r, &sense);
+  check("read16", r.status == 0 && r.data_len == 1024 && r.data == image + 512 && r.media_read);
+  read16[4] = 1;  // LBA de 64 bits por encima de 4 GB: no existe en esta imagen
+  make_cbw(cbw, read16, 16, 1024, true);
+  msc_scsi_command(cbw, image, sizeof(image), scratch, sizeof(scratch), &r, &sense);
+  check("read16 lba alto", r.status == 1 && sense == 0x05 && !r.media_read);
 
   read10[5] = 7; // LBA 7 = ultimo sector, count 2 se sale
   make_cbw(cbw, read10, 10, 1024, true);

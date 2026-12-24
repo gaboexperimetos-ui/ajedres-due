@@ -269,6 +269,20 @@ bool msc_scsi_command(const uint8_t *cbw, const uint8_t *image, uint32_t image_s
       }
       break;
 
+    case 0x08: { // READ(6): LBA de 24 bits y conteo de 1 byte (0 = 256)
+      uint32_t lba = ((uint32_t)cdb[1] << 16) | ((uint32_t)cdb[2] << 8) | cdb[3];
+      uint32_t count = cdb[4] ? cdb[4] : 256;
+      if (blocks == 0 || lba >= blocks || count > blocks - lba) {
+        fail(reply, sense_key, 0x05);
+      } else {
+        reply->data = image + lba * 512;
+        reply->data_len = count * 512;
+        reply->media_read = true;
+        reply->status = 0;
+      }
+      break;
+    }
+
     case 0x28: { // READ(10)
       uint32_t lba = get_be32(cdb + 2);
       uint32_t count = get_be16(cdb + 7);
@@ -279,6 +293,26 @@ bool msc_scsi_command(const uint8_t *cbw, const uint8_t *image, uint32_t image_s
       } else {
         reply->data = image + lba * 512;
         reply->data_len = count * 512;
+        reply->media_read = true;
+        reply->status = 0;
+      }
+      break;
+    }
+
+    case 0x88: { // READ(16): Windows lo manda cuando el INQUIRY declara SPC-2
+      // y no sabe que aqui el LBA de 64 bits nunca pasa de 32.
+      uint32_t lba = get_be32(cdb + 6); // bytes 2..9: los bajos son 6..9
+      uint32_t count = get_be32(cdb + 10);
+      if (get_be32(cdb + 2) != 0) {
+        fail(reply, sense_key, 0x05); // LBA por encima de 4 GB: no existe
+      } else if (count == 0) {
+        reply->status = 0;
+      } else if (blocks == 0 || lba >= blocks || count > blocks - lba) {
+        fail(reply, sense_key, 0x05);
+      } else {
+        reply->data = image + lba * 512;
+        reply->data_len = count * 512;
+        reply->media_read = true;
         reply->status = 0;
       }
       break;
@@ -294,6 +328,7 @@ bool msc_scsi_command(const uint8_t *cbw, const uint8_t *image, uint32_t image_s
       } else {
         reply->data = image + lba * 512;
         reply->data_len = count * 512;
+        reply->media_read = true;
         reply->status = 0;
       }
       break;

@@ -51,6 +51,81 @@ static int countSteps(uint8_t layout, uint8_t mode, const char *text) {
   return n;
 }
 
+
+// --- Los comandos que se teclean viven en chess.ino: se comprueba aqui, con las
+// tablas reales, que son tecleables en las tres distribuciones y que caben en el
+// presupuesto de pasos. Si alguien cambia KBD_OPEN_URL y anade un caracter sin
+// tecla (por ejemplo una @ en layout US sin AltGr), esto lo pilla.
+#include <string>
+
+static bool readDefine(const char *path, const char *name, std::string *out) {
+  FILE *f = std::fopen(path, "rb");
+  if (!f) return false;
+  std::string text;
+  char buf[4096];
+  size_t n;
+  while ((n = std::fread(buf, 1, sizeof(buf), f)) > 0) text.append(buf, n);
+  std::fclose(f);
+  std::string needle = std::string("#define ") + name + " \"";
+  size_t at = text.find(needle);
+  if (at == std::string::npos) return false;
+  size_t q = at + needle.size() - 1;  // la comilla de apertura
+  std::string val;
+  for (size_t i = q + 1; i < text.size(); i++) {
+    char c = text[i];
+    if (c == 13) continue;
+    if (c == 10) break;
+    if (c == '\\' && i + 1 < text.size() && (text[i + 1] == '"' || text[i + 1] == '\\')) {
+      val.push_back(text[++i]);
+      continue;
+    }
+    if (c == '"') break;
+    val.push_back(c);
+  }
+  *out = val;
+  return !val.empty();
+}
+
+static void checkFirmwareCommands() {
+  static const char *inWindows[] = {"KBD_OPEN_URL", "KBD_OPEN_ALL"};
+  static const char *inLinux[] = {"KBD_LINUX_CMD"};
+  const uint8_t layouts[] = {KBD_LAYOUT_LA, KBD_LAYOUT_ES, KBD_LAYOUT_US};
+  const char *names[] = {"la", "es", "us"};
+  for (size_t k = 0; k < sizeof(layouts) / sizeof(layouts[0]); k++) {
+    uint8_t lay = layouts[k];
+    for (size_t i = 0; i < sizeof(inWindows) / sizeof(inWindows[0]); i++) {
+      std::string cmd;
+      if (!readDefine("../chess/chess.ino", inWindows[i], &cmd)) {
+        std::printf("FAIL no se encontro %s en chess.ino\n", inWindows[i]);
+        fails++;
+        continue;
+      }
+      char label[96];
+      std::snprintf(label, sizeof(label), "%s se teclea en %s", inWindows[i], names[k]);
+      check(label, kbd_can_type(lay, cmd.c_str()));
+      std::snprintf(label, sizeof(label), "%s cabe en %s", inWindows[i], names[k]);
+      check(label, countSteps(lay, KBD_MODE_WIN_RUN, cmd.c_str()) <= KBD_SEQ_MAX_STEPS);
+    }
+    for (size_t i = 0; i < sizeof(inLinux) / sizeof(inLinux[0]); i++) {
+      std::string cmd;
+      if (!readDefine("../chess/chess.ino", inLinux[i], &cmd)) {
+        std::printf("FAIL no se encontro %s en chess.ino\n", inLinux[i]);
+        fails++;
+        continue;
+      }
+      char label[96];
+      std::snprintf(label, sizeof(label), "%s se teclea en %s", inLinux[i], names[k]);
+      check(label, kbd_can_type(lay, cmd.c_str()));
+      check(label, countSteps(lay, KBD_MODE_LINUX_TERM, cmd.c_str()) <= KBD_SEQ_MAX_STEPS);
+    }
+  }
+  std::string corto, largo;
+  if (readDefine("../chess/chess.ino", "KBD_OPEN_URL", &corto) &&
+      readDefine("../chess/chess.ino", "KBD_OPEN_ALL", &largo)) {
+    check("el primer tecleado usa la lista corta de letras", corto.size() < largo.size());
+  }
+}
+
 int main() {
   // -- modificadores segun la tabla de usos HID
   KbdKey winR = kbd_combo_for(KBD_MODE_WIN_RUN);
@@ -126,6 +201,8 @@ int main() {
 
   check("pasos limitados en linux", countSteps(KBD_LAYOUT_LA, KBD_MODE_LINUX_TERM, kLinuxTerm) <= KBD_SEQ_MAX_STEPS);
   check("caracter no tecleable se detecta", !kbd_can_type(KBD_LAYOUT_US, "\x01"));
+
+  checkFirmwareCommands();
 
   if (fails) {
     std::printf("KBD: %d fallos\n", fails);

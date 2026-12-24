@@ -35,6 +35,8 @@ static_assert(((EP_TYPE_BULK_IN & ~UOTGHS_DEVEPTCFG_EPBK_Msk) & (0x7u << 4)) ==
 #define MSC_SEND_TIMEOUT_MS 250
 #endif
 static bool hostSeen = false;
+static bool mediaRead = false;
+static unsigned long mediaAt = 0;
 static MscOsDetect osDetect;
 
 class MscUsb : public PluggableUSBModule {
@@ -189,6 +191,13 @@ private:
     MscReply reply;
     bool ok = msc_scsi_command(cbw, MSC_IMAGE, MSC_IMAGE_SIZE, scratch,
                                sizeof(scratch), &reply, &senseKey);
+    // Prueba de que el sistema operativo ya esta montando la unidad (no solo
+    // enumerando el dispositivo). Es mucho antes que la letra de unidad este
+    // lista, pero es la senal mas temprana util para decidir cuando teclear.
+    if (ok && reply.media_read) {
+      if (!mediaRead) mediaAt = millis();
+      mediaRead = true;
+    }
     cbwLen = 0;
     if (!ok) {
       resetBot();
@@ -230,3 +239,5 @@ static MscUsb mscUsb;
 void msc_poll() { mscUsb.poll(); }
 bool msc_host_seen() { return hostSeen; }
 bool msc_host_windows() { return osDetect.windows; }
+bool msc_media_read() { return mediaRead; }
+unsigned long msc_media_at() { return mediaAt; }

@@ -8,11 +8,13 @@ WINDOWS
   2. Haz doble clic en ABRIR.CMD.
      Si Windows muestra "Windows protegio tu equipo" pulsa Mass informacion
      y despues Ejecutar de todos modos.
-  3. Espera unos segundos: se abre el tablero en Edge o Chrome y queda una
-     ventana de PowerShell minimizada. NO la cierres mientras juegas.
+  3. Espera unos segundos: se abre el tablero en Edge o Chrome. El servidor
+     queda oculto (no hay ninguna ventana que cuidar) y se apaga solo tras
+     60 minutos sin usar el tablero.
   4. Si aun asi no se abre, mira el registro:
         %TEMP%\ajedrez-due.log
-     ahi se anota que puerto COM abrio y que fallo.
+     ahi se anota que puerto COM abrio, cuanto tardo y que fallo.
+  5. Para cerrarlo ya, sin esperar los 60 minutos: ejecuta PARAR.CMD.
 
   Si el tablero se abre pero sale "sin conexion":
     - Comprueba que la placa esta por el USB nativo (aparece la unidad AJEDREZ).

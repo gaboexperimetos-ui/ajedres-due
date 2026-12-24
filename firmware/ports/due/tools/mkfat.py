@@ -27,7 +27,7 @@ DOS_DATE = 0x5D93  # 2026-12-19
 # Archivos que ejecuta Windows: tienen que ir en CRLF y sin caracteres no
 # ASCII. Windows PowerShell lee los .ps1 sin BOM con la pagina de codigo del
 # sistema, y cmd no se lleva bien con lineas sueltas en LF.
-WINDOWS_STRICT = ("ABRIR.CMD", "SERVIDOR.PS1", "LEEME.TXT")
+WINDOWS_STRICT = ("ABRIR.CMD", "SERVIDOR.PS1", "PARAR.CMD", "LEEME.TXT")
 
 FILES = [
     ("INDEX.HTM", WEB / "index.html"),
@@ -36,6 +36,7 @@ FILES = [
     ("ICON.SVG", WEB / "icon.svg"),
     ("ABRIR.CMD", WINDOWS / "ABRIR.CMD"),
     ("SERVIDOR.PS1", WINDOWS / "SERVIDOR.PS1"),
+    ("PARAR.CMD", WINDOWS / "PARAR.CMD"),
     ("ABRIR.SH", WEB / "linux" / "ABRIR.SH"),
     ("SERVIDOR.PY", WEB / "linux" / "SERVIDOR.PY"),
     ("LEEME.TXT", WINDOWS / "LEEME.TXT"),
@@ -341,13 +342,18 @@ def main() -> int:
     parser.add_argument("--header", type=Path, default=DEFAULT_HEADER)
     parser.add_argument("--image", type=Path, default=None)
     args = parser.parse_args()
-    image = build_fat12(collect_files())
+    files = collect_files()
+    image = build_fat12(files)
     write_header(image, args.header)
-    print(f"  archivos: {', '.join(name for name, _ in FILES)}")
     if args.image:
         args.image.write_bytes(image)
-    used = sum((len(content) + SECTOR - 1) // SECTOR for _, content in collect_files())
-    print(f"FAT12 {len(image)} bytes, {used} sectores de datos, cabecera {args.header}")
+    usado = sum(len(content) for _, content in files)
+    sectores = sum((len(content) + SECTOR - 1) // SECTOR for _, content in files)
+    # La cabecera C+ incrusta la imagen entera: eso es lo que paga en flash.
+    flash = len(image)
+    print(f"FAT12 {flash} bytes, {sectores} sectores de datos ({usado} bytes de contenido)")
+    print(f"  flash ocupada por la unidad: {flash} bytes")
+    print(f"  archivos: {', '.join(name for name, _ in files)}")
     return 0
 
 

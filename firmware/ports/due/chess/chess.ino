@@ -16,8 +16,15 @@
 // distribucion seleccionada (kbd_core); el test kbd_test lo comprueba.
 // Sin "@" y sin "%d:\abrir.cmd" en minusculas: menos caracteres dependientes
 // de la distribucion y mismo efecto (if exist no distingue mayusculas).
+// Primer intento: las letras que Windows reparte casi siempre (D..I), la mitad
+// de caracteres, asi que se teclea antes. El barrido completo queda para los
+// reintentos, que es donde hace falta en PCs con unidades de red o memorias
+// previas ocupando D.
 #ifndef KBD_OPEN_URL
-#define KBD_OPEN_URL "cmd /c for %d in (D E F G H I J K L M N O P Q R S T U V W X Y Z) do if exist %d:\\ABRIR.CMD call %d:\\ABRIR.CMD"
+#define KBD_OPEN_URL "cmd /c for %d in (D E F G H I) do if exist %d:\\ABRIR.CMD call %d:\\ABRIR.CMD"
+#endif
+#ifndef KBD_OPEN_ALL
+#define KBD_OPEN_ALL "cmd /c for %d in (D E F G H I J K L M N O P Q R S T U V W X Y Z) do if exist %d:\\ABRIR.CMD call %d:\\ABRIR.CMD"
 #endif
 // Linux: $USER en lugar de * deja de depender del "*" de la distribucion.
 #ifndef KBD_LINUX_CMD
@@ -26,21 +33,24 @@
 #ifndef KBD_LINUX_RUN
 #define KBD_LINUX_RUN "sh -c \"" KBD_LINUX_CMD "\""
 #endif
-#ifndef KBD_LINUX_RETRY_MS
-#define KBD_LINUX_RETRY_MS 15000
-#endif
-// -DKBD_DISABLE=1 quita el tecleado del todo.
-#ifndef KBD_OPEN_AFTER_MS
-#define KBD_OPEN_AFTER_MS 2000
-#endif
-// Windows en un PC limpio tarda varios segundos en asignar letra a la unidad.
+// Margen tras la primera lectura real de la imagen (el SO ya esta montando la
+// unidad). Es la senal mas temprana que existe y cubre lo que tarda en
+// asignarse la letra; antes se esperaba un fijo de 8 s a ciegas.
 #ifndef KBD_MOUNT_MS
-#define KBD_MOUNT_MS 8000
+#define KBD_MOUNT_MS 1200
 #endif
-// Si el primer tecleado no logro abrir el tablero, reintentar; cualquier
-// comando recibido por el puerto (ping del servidor) confirma que abrio.
+// Tope si el host nunca llega a leer la unidad (no la monto, o no la enumera):
+// igual se teclea, porque la via manual sigue siendo ABRIR.CMD.
+#ifndef KBD_MOUNT_MAX_MS
+#define KBD_MOUNT_MAX_MS 9000
+#endif
+// Reintento con espera creciente: 6 s, 12 s, 20 s. Casi siempre el primer
+// tecleado va justo con la letra de unidad, no falla por el layout.
 #ifndef KBD_RETRY_MS
-#define KBD_RETRY_MS 20000
+#define KBD_RETRY_MS 6000
+#endif
+#ifndef KBD_RETRY_MAX_MS
+#define KBD_RETRY_MAX_MS 20000
 #endif
 #ifndef KBD_TRIES
 #define KBD_TRIES 4
@@ -50,8 +60,8 @@ static char linea[160];
 static int largo = 0;
 static char respuesta[200];
 #ifndef KBD_DISABLE
-static unsigned long kbd_at = 0;
 static unsigned long host_at = 0;
+static unsigned long media_at = 0;
 static unsigned long kbd_last = 0;
 static uint8_t kbd_tries = 0;
 static bool kbd_started = false;
@@ -81,10 +91,11 @@ struct KbdTry {
 };
 
 static KbdTry kbdPick(uint8_t n) {
-  if (msc_host_windows()) return {KBD_MODE_WIN_RUN, KBD_OPEN_URL};
+  // Lista corta en el primer tecleado, barrido D..Z a partir del segundo.
+  if (msc_host_windows()) return {KBD_MODE_WIN_RUN, n <= 1 ? KBD_OPEN_URL : KBD_OPEN_ALL};
   if (n <= 1) return {KBD_MODE_WIN_RUN, KBD_OPEN_URL};
   if (n == 2) return {KBD_MODE_LINUX_TERM, KBD_LINUX_CMD};
-  return {KBD_MODE_LINUX_RUN, KBD_LINUX_RUN};
+  return {KBD_MODE_WIN_RUN, KBD_OPEN_ALL};
 }
 
 static void kbdStart() {
@@ -105,9 +116,6 @@ void setup() {
   SerialUSB.begin(115200);
   chess_reset();
   pinMode(13, OUTPUT);
-#ifndef KBD_DISABLE
-  kbd_at = millis() + KBD_OPEN_AFTER_MS;
-#endif
 }
 
 void loop() {
@@ -148,6 +156,8 @@ void loop() {
         consola().println(kbdLayoutName());
         consola().print("kbd host ");
         consola().println(msc_host_windows() ? "windows" : (msc_host_seen() ? "otro" : "sin host"));
+        consola().print("kbd mount ");
+        consola().println(media_at ? "leido" : "sin lectura");
         consola().print("kbd tries ");
         consola().println(kbd_tries);
         consola().print("kbd acked ");
@@ -166,23 +176,29 @@ void loop() {
   }
 #ifndef KBD_DISABLE
   if (!kbd_disabled && (msc_host_seen() || kbd_force)) {
+    if (!host_at) host_at = millis();
+    if (!media_at && msc_media_read()) media_at = msc_media_at();
     if (!kbd_started) {
-      if (millis() >= kbd_at || kbd_force) {
-        if (!host_at) host_at = millis();
-        if (kbd_force || millis() - host_at >= KBD_MOUNT_MS) {
-          kbd_started = true;
-          kbd_tries = 1;
-          kbd_last = millis();
-          kbd_force = false;
-          kbdStart();
-        }
+      // Dos disparadores: la unidad se esta montando (lo temprano y lo normal)
+      // o paso el tope de enumeracion sin leer nada.
+      bool montando = media_at && (unsigned long)(millis() - media_at) >= KBD_MOUNT_MS;
+      bool agotado = (unsigned long)(millis() - host_at) >= KBD_MOUNT_MAX_MS;
+      if (kbd_force || montando || agotado) {
+        kbd_started = true;
+        kbd_tries = 1;
+        kbd_last = millis();
+        kbd_force = false;
+        kbdStart();
       }
-    } else if (!kbd_acked && kbd_tries < KBD_TRIES && !Kbd.runActive() &&
-               millis() - kbd_last >= (msc_host_windows() ? KBD_RETRY_MS : KBD_LINUX_RETRY_MS)) {
-      kbd_tries++;
-      kbd_last = millis();
-      kbdStart();
-      consola().println("DBG kbd retry");
+    } else if (!kbd_acked && kbd_tries < KBD_TRIES && !Kbd.runActive()) {
+      unsigned long espera = (unsigned long)KBD_RETRY_MS << (kbd_tries - 1);
+      if (espera > (unsigned long)KBD_RETRY_MAX_MS) espera = KBD_RETRY_MAX_MS;
+      if ((unsigned long)(millis() - kbd_last) >= espera) {
+        kbd_tries++;
+        kbd_last = millis();
+        kbdStart();
+        consola().println("DBG kbd retry");
+      }
     }
   }
   if (Kbd.runActive()) {

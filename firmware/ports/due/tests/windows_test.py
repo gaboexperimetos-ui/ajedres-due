@@ -65,6 +65,31 @@ def check_server_files(names):
           "VID_2341&PID_003E" in text)
 
 
+def check_stop_and_hidden():
+    """El flujo de Windows tiene que poder pararse y no dejar ventana que cuidar."""
+    ps = read_text(WINDOWS_DIR / "SERVIDOR.PS1")
+    cmd = read_text(WINDOWS_DIR / "ABRIR.CMD")
+    stop = WINDOWS_DIR / "PARAR.CMD"
+    files = dict(mkfat.collect_files())
+    check("PARAR.CMD existe", stop.is_file(), str(stop))
+    check("PARAR.CMD esta en la unidad", "PARAR.CMD" in files)
+    check("PARAR.CMD invoca SERVIDOR.PS1 -Stop", "-Stop" in read_text(stop) and
+          "SERVIDOR.PS1" in read_text(stop))
+    check("SERVIDOR.PS1 admite -Stop", "[switch]$Stop" in ps)
+    check("SERVIDOR.PS1 guarda el pid", "ajedrez-due.pid" in ps)
+    check("SERVIDOR.PS1 borra el pid al salir",
+          "Remove-Item -LiteralPath $idPath" in ps)
+    check("SERVIDOR.PS1 mide los tiempos de arranque", "Elapsed" in ps)
+    check("ABRIR.CMD lanza PowerShell oculto", "-WindowStyle Hidden" in cmd,
+          "sin ventana minimizada que el usuario pueda cerrar por error")
+    check("ABRIR.CMD no manda mantener la ventana abierta",
+          "NO la cierres" not in cmd)
+    leeme = read_text(WINDOWS_DIR / "LEEME.TXT")
+    check("LEEME no habla de ventana minimizada", "minimizada. NO la cierres" not in leeme)
+    check("LEEME menciona PARAR.CMD", "PARAR.CMD" in leeme)
+    check("el navegador abre con posicion fija", "--window-position" in ps)
+
+
 def check_launcher():
     """ABRIR.CMD tiene que invocar PowerShell con una ruta absoluta y sin fiarse del PATH."""
     text = read_text(WINDOWS_DIR / "ABRIR.CMD")
@@ -102,17 +127,28 @@ def check_command_whitelist_parity():
 def check_firmware_matches_disk():
     """Lo que la Due teclea tiene que existir en la unidad y ser coherente."""
     ino = read_text(CHESS / "chess.ino")
-    m = re.search(r'#define KBD_OPEN_URL "(.*)"', ino)
-    check("chess.ino define el comando de Windows", m is not None)
-    if m:
+    files = dict(mkfat.collect_files())
+    for define in ("KBD_OPEN_URL", "KBD_OPEN_ALL"):
+        m = re.search(r'#define %s "(.*)"' % define, ino)
+        check(f"chess.ino define {define}", m is not None)
+        if not m:
+            continue
         win = m.group(1).encode().decode("unicode_escape")
         check("busca la letra de unidad en ABRIR.CMD", "ABRIR.CMD" in win,
               "el nombre del lanzador debe coincidir con el de la imagen FAT12")
-        check("ABRIR.CMD esta en la unidad", "ABRIR.CMD" in dict(mkfat.collect_files()))
+        check("ABRIR.CMD esta en la unidad", "ABRIR.CMD" in files)
         check("el comando no usa @ (tecla inestable)", "@" not in win)
         check("el comando no usa digitos", not any(c.isdigit() for c in win),
               "en el layout espanol los digitos llevan Shift")
-        check("el comando cabe en el presupuesto de pasos", len(win) * 2 + 8 <= 256)
+        check("kbd_test valida tecleabilidad y pasos", "kbd_can_type" in
+          (ROOT / "tests" / "kbd_test.cpp").read_text(encoding="utf-8"),
+          "es el test de C++ quien usa las tablas reales de kbd_core")
+    # El primer intento tiene que ser mas corto que el barrido completo.
+    a = re.search(r'#define KBD_OPEN_URL "(.*)"', ino)
+    b = re.search(r'#define KBD_OPEN_ALL "(.*)"', ino)
+    if a and b:
+        check("el primer tecleado es mas corto que el barrido",
+              len(a.group(1)) < len(b.group(1)), "se busca acelerar el caso comun")
     lm = re.search(r'#define KBD_LINUX_CMD "(.*)"', ino)
     check("chess.ino define el comando de Linux", lm is not None)
     if lm:
@@ -153,6 +189,7 @@ def main():
     check_windows_files(names)
     check_server_files(names)
     check_launcher()
+    check_stop_and_hidden()
     check_command_whitelist_parity()
     check_firmware_matches_disk()
     if fails:

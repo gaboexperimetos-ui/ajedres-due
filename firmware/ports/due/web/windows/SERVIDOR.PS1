@@ -6,9 +6,39 @@
 # ASCII puro a proposito: Windows PowerShell lee los .ps1 sin BOM con la
 # pagina de codigo del sistema, y un acento mal interpretado puede romper el
 # parseo del script. Los mensajes que ve el usuario van sin tildes.
-param([int]$Port = 8123)
+param([int]$Port = 8123, [switch]$Stop)
 
 $ErrorActionPreference = 'Stop'
+$idPath = Join-Path $env:TEMP 'ajedrez-due.pid'
+$t0 = Get-Date
+function Elapsed() { return [int](((Get-Date) - $t0).TotalMilliseconds) }
+
+# PARAR.CMD llama aqui: cierra el servidor que dejo ABRIR.CMD. Primero por el
+# archivo de pid y, si falta, por la linea de mando (una reconexion de la placa
+# puede haber dejado mas de una instancia con el COM ocupado).
+if ($Stop) {
+  $muertos = 0
+  try {
+    if (Test-Path -LiteralPath $idPath) {
+      $otro = (Get-Content -LiteralPath $idPath -First 1).Split(' ')[0]
+      if ($otro -match '^\d+$') {
+        Stop-Process -Id ([int]$otro) -Force -ErrorAction SilentlyContinue
+        $muertos++
+      }
+      Remove-Item -LiteralPath $idPath -Force -ErrorAction SilentlyContinue
+    }
+  } catch { }
+  try {
+    Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
+      Where-Object { $_.CommandLine -like '*SERVIDOR.PS1*' -and $_.ProcessId -ne $PID } |
+      ForEach-Object {
+        Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
+        $muertos++
+      }
+  } catch { }
+  Write-Output "detenidos $muertos"
+  exit 0
+}
 $root = $PSScriptRoot
 if (-not $root) { $root = Split-Path -Parent $MyInvocation.MyCommand.Definition }
 
@@ -75,7 +105,8 @@ function Open-Board([string]$url) {
     '--no-first-run',
     '--no-default-browser-check',
     '--disable-session-crashed-bubble',
-    '--window-size=1120,840'
+    '--window-size=1120,840',
+    '--window-position=48,48'
   )
   try {
     Start-Process -FilePath $browser -ArgumentList $browserArgs | Out-Null
@@ -270,10 +301,12 @@ if (-not $listener) {
 }
 
 $url = "http://127.0.0.1:$Port/"
-Write-Log "sirviendo $url desde $root"
+try { Set-Content -LiteralPath $idPath -Value "$PID $Port" -Encoding ASCII } catch { }
+Write-Log "sirviendo $url desde $root (arranque $(Elapsed) ms)"
 Open-Board $url
 
 $last = [DateTime]::UtcNow
+$servida = $false
 try {
   while ($true) {
     if (-not $listener.Pending()) {
@@ -296,6 +329,10 @@ try {
       while ($true) {
         $h = $reader.ReadLine()
         if (-not $h) { break }
+      }
+      if (-not $servida) {
+        $servida = $true
+        Write-Log "primera peticion a los $(Elapsed) ms"
       }
       $parts = $line.Split(' ')
       $target = if ($parts.Length -ge 2) { $parts[1] } else { '/' }
@@ -344,4 +381,5 @@ try {
 } finally {
   Close-Serial
   try { $listener.Stop() } catch { }
+  try { Remove-Item -LiteralPath $idPath -Force -ErrorAction SilentlyContinue } catch { }
 }
