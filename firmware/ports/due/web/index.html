@@ -68,7 +68,7 @@
           <ol>
             <li>Sube el firmware: <code>make chess-upload-native</code> (o por el puerto de programación).</li>
             <li>Conecta el <strong>USB nativo</strong>: aparece la unidad <strong>AJEDREZ</strong> y la Due escribe la orden HID que abre el tablero (<code>ABRIR.CMD</code> en Windows; <code>ABRIR.SH</code> en Linux).</li>
-            <li>En Windows, <code>ABRIR.CMD</code> levanta un servidor local (PowerShell minimizado), abre Edge/Chrome en modo app y se conecta solo a la Due por el puerto serie; no hace falta internet.</li>
+            <li>En Windows, <code>ABRIR.CMD</code> levanta un servidor local (PowerShell oculto, sin ventana que cerrar), abre Edge/Chrome en modo app y se conecta solo a la Due por el puerto serie; no hace falta internet y se apaga con PARAR.CMD.</li>
             <li>En Linux, <code>ABRIR.SH</code> arranca <code>SERVIDOR.PY</code> (Python 3 estándar), abre el navegador por defecto y se conecta sola; si falta permiso del puerto, pide la contraseña con polkit.</li>
             <li>Si abres la web por <code>make web</code> o GitHub Pages (sin el servidor local), la primera vez pulsa <strong>Conectar Due (USB)</strong> para autorizar Web Serial; después reconecta solo.</li>
             <li>En Linux, si no aparece el puerto, instala <code>scripts/99-arduino-due.rules</code> y reconecta.</li>

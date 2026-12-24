@@ -36,6 +36,14 @@ def main():
     for cmd in ["", "kbd off", "go 6", "move e2e4x", "fen bad fen", "new\n"]:
         assert not server.CMD_RE.fullmatch(cmd), cmd
 
+    # Los lanzadores Linux tienen que ir en LF: un CR al final de linea rompe
+    # el shebang y "sh ABRIR.SH" falla con errores de sintaxis invisibles.
+    for name in ("ABRIR.SH", "SERVIDOR.PY"):
+        data = (ROOT / "web" / "linux" / name).read_bytes()
+        assert b"\r" not in data, f"{name} tiene CRLF: sh/bash no lo ejecuta"
+    assert (ROOT / "web" / "linux" / "ABRIR.SH").read_bytes().startswith(b"#!/bin/sh")
+    assert (ROOT / "web" / "linux" / "SERVIDOR.PY").read_bytes().startswith(b"#!/usr/bin/env python3")
+
     names = dict(mkfat.collect_files())
     for name in ["ABRIR.SH", "SERVIDOR.PY", "INDEX.HTM", "APP.JS", "STYLE.CSS", "ICON.SVG"]:
         assert name in names, name

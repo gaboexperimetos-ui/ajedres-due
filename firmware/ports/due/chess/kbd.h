@@ -2,37 +2,48 @@
 #define KBD_H
 
 #include <Arduino.h>
+#include "kbd_core.h"
 
 // Teclado HID por USB nativo. El reporte es boot keyboard de 8 bytes
-// (modificadores, reservado, 6 teclas) sin report ID: SendReport(0,...)
-// envia el byte 0 de id delante, asi que el descriptor usa ReportID(1).
+// (modificadores, reservado, 6 teclas). SendReport() always pone el byte de
+// report ID delante, por eso el descriptor usa ReportID(1).
+//
+// Toda la logica de que tecla corresponde a cada caracter esta en kbd_core,
+// que se prueba en el PC (tests/kbd_test.cpp). Aqui solo se ejecuta la
+// secuencia de no bloqueante.
+
+// Distribucion fisica del teclado del PC destino. El Makefile la pasa siempre
+// (-DKBD_LAYOUT=KBD_LAYOUT_LA|_ES|_US segun KBD_LAYOUT=la|es|us); sin nada, se
+// queda con la del PC de este proyecto.
+#ifndef KBD_LAYOUT
+#define KBD_LAYOUT KBD_LAYOUT_LA
+#endif
 
 class DueKbd {
 public:
   DueKbd();
-  void begin();              // registra descriptor HID (antes de USBDevice.attach)
+  void begin(); // registra el descriptor HID (antes de USBDevice.attach)
+
+  // Lanza la secuencia: combinacion para abrir el dialogo, teclear text y
+  // Enter. No bloquea: hay que llamar a poll() desde loop().
+  void start(uint8_t mode, const char *text);
+  void poll();
+  void cancel();
+  bool runActive() const { return active_; }
+
+  // Teclado directo (poco usado; tap() bloquea).
   void pressRaw(uint8_t mods, uint8_t k0, uint8_t k1 = 0, uint8_t k2 = 0);
   void releaseAll();
-  void tap(uint8_t mods, uint8_t key, uint16_t ms = 60);
-  void typeChar(char c);
-  void typeStr(const char* s, uint16_t ms = 70);
-  void enter();
-  void openRun(const char* text);
-  void startRun(const char* text);
-  void startLinux(const char* text, bool altF2 = false);
-  void cancel();
-  void pollRun();
-  bool runActive() const;
 
 private:
-  const char* runText = nullptr;
-  uint8_t runPos = 0;
-  uint8_t runPhase = 0;
-  uint8_t runMode = 0;
-  unsigned long runAt = 0;
-  uint16_t runCode = 0;
+  KbdSeq seq_;
+  KbdStep step_;
+  bool active_;
+  bool haveStep_;
+  unsigned long at_;
+  unsigned long startAt_;
 };
 
 extern DueKbd Kbd;
 
-#endif
+#endif // KBD_H

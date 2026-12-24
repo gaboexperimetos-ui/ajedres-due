@@ -300,6 +300,7 @@
   }
 
   function handleDisconnect() {
+    bridgeTries = 0;
     if (pending) {
       const p = pending;
       pending = null;
@@ -373,6 +374,7 @@
   }
 
   let httpTimer = null;
+  let bridgeTimer = null;
 
   function httpWatchdog() {
     clearTimeout(httpTimer);
@@ -393,7 +395,7 @@
     }, 30000);
   }
 
-  async function connectHttp() {
+  async function connectHttp(quiet) {
     if (S.connected || S.busy) return false;
     if (!window.fetch || location.protocol === 'file:') return false;
     S.busy = true;
@@ -406,7 +408,7 @@
     } catch (_) {}
     if (!ready) {
       S.busy = false;
-      updateUI();
+      if (!quiet) updateUI();
       return false;
     }
     S.transport = 'http';
@@ -441,8 +443,10 @@
     if (S.connected || S.busy) return;
     if (await connectHttp()) return;
     if (!('serial' in navigator)) {
-      S.message = 'Web Serial no está disponible: abre esta página en Chrome o Edge.';
+      S.message = 'Sin puente con la Due: ejecuta ABRIR.CMD (Windows) o ABRIR.SH (Linux) '
+        + 'dentro de la unidad AJEDREZ, o abre esta página en Chrome o Edge.';
       updateUI();
+      bridgeWatcher();
       return;
     }
     if (!window.isSecureContext) {
@@ -461,6 +465,19 @@
       return;
     }
     await openPort(port);
+  }
+
+  let bridgeTries = 0;
+
+  function bridgeWatcher() {
+    clearTimeout(bridgeTimer);
+    if (S.connected || bridgeTries >= 15) return;
+    bridgeTimer = setTimeout(async () => {
+      bridgeTries++;
+      if (S.connected) return;
+      if (await connectHttp(true)) return;
+      bridgeWatcher();
+    }, bridgeTries < 4 ? 1200 : 4000);
   }
 
   async function autoConnect() {
@@ -526,7 +543,7 @@
     updateUI();
     let failed = false;
     try {
-      const r = parseReply(await request('go ' + S.level, 15000));
+      const r = parseReply(await request('go ' + S.level, 18000));
       if (r.kind !== 'best') throw new Error(r.kind === 'err' ? r.code : 'respuesta inesperada');
       applyMoveReply(r);
     } catch (err) {
@@ -718,5 +735,6 @@
   (async () => {
     if (await connectHttp()) return;
     autoConnect();
+    bridgeWatcher();
   })();
 })();

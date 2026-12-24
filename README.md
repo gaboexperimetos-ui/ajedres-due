@@ -61,7 +61,8 @@ make due-upload          # subirlo a la Due
 make chess-native        # compilar el motor de ajedrez (USB nativo)
 make chess-upload-native # subir el motor por el USB nativo (MSC + HID + CDC)
 make chess-book          # reentrenar por autojuego el libro de aperturas
-make check               # perft + protocolo + MSC + FAT12 en el PC
+make mock                # compila y tipa el firmware contra cabeceras simuladas
+make check               # motor + MSC + teclado HID + Windows/FAT12 en el PC (sin placa)
 make web                 # tablero web en http://localhost:8000
 make desktop             # Linux: instala la app, el acceso directo y la auto-apertura USB
 make monitor             # monitor serie a 115200
@@ -76,12 +77,14 @@ la web, los lanzadores de Windows (`ABRIR.CMD` + `SERVIDOR.PS1`) y Linux
 (`ABRIR.SH` + `SERVIDOR.PY`) y `LEEME.TXT`. Al conectar la Due, el teclado HID
 detecta el PC por las peticiones de descriptores USB (el descriptor Microsoft OS
 `0xEE` o cadenas con `wLength=4` son Windows; Linux pide todas las cadenas con
-`0xFF`): en Windows pulsa Win+R, busca
-`ABRIR.CMD` en las letras de unidad y lo ejecuta; el lanzador levanta un
-servidor local en `127.0.0.1:8123` (PowerShell minimizado, se apaga tras 60 min
-sin peticiones) y abre Edge/Chrome en modo app, sin internet ni instalar nada.
+`0xFF`); si la deteccion falla, los reintentos alternan las dos vias, porque
+teclar la secuencia del otro sistema no hace nada. En Windows pulsa Win+R, busca
+`ABRIR.CMD` de la letra `D:` a la `Z:` y lo ejecuta; el lanzador levanta un
+servidor local en `127.0.0.1:8123` (PowerShell oculto, se apaga tras 60 min
+sin peticiones, o ya con `PARAR.CMD`), reutiliza el servidor si ya habia uno y abre Edge/Chrome en modo
+app con un perfil propio, sin internet ni instalar nada.
 En Linux teclea Ctrl+Alt+T (o Alt+F2 como respaldo) con
-`sh /run/media/*/AJEDREZ/ABRIR.SH || sh /media/*/AJEDREZ/ABRIR.SH`;
+`sh /run/media/$USER/AJEDREZ/ABRIR.SH || sh /media/$USER/AJEDREZ/ABRIR.SH`;
 `SERVIDOR.PY` (Python 3 estandar) sirve la web y abre el navegador por defecto,
 preguntando con polkit si hace falta permiso sobre `/dev/ttyACM0`. El servidor
 local abre el puerto serie/COM de la Due y hace de puente HTTP, asi que la web
@@ -105,7 +108,9 @@ el USB nativo (`2341:003e`), apaga el
 tecleado HID del firmware (`kbd off`) y abre el tablero como ventana propia en
 Chromium. El puerto Programming (`2341:003d`) no abre el tablero. En Windows la
 unidad y el tecleado solo existen en el USB nativo.
-Ya no hace falta recompilar con `EXTRA=-DKBD_DISABLE=1` para Linux. Para el acceso al puerto sin sudo hace
+Ya no hace falta recompilar con `KBD_DISABLE=1` para Linux: basta con escribir
+`kbd off` en el monitor serie (`kbd on` lo reactiva, `kbd now` fuerza un intento y
+`kbd info` dice layout, host detectado e intentos usados). Para el acceso al puerto sin sudo hace
 falta la regla udev (`scripts/99-arduino-due.rules`).
 
 ### Prestar la placa a otra persona
@@ -113,14 +118,29 @@ falta la regla udev (`scripts/99-arduino-due.rules`).
 En el PC prestado no hay que instalar nada: conecta la placa por el **USB
 nativo** (el Programming solo da puerto serie). Aparece la unidad `AJEDREZ` y,
 tras unos segundos, se abre el tablero. En Windows, si no se abre solo, abre la
-unidad y ejecuta `ABRIR.CMD`; deja abierta la ventana minimizada de PowerShell
-mientras juegas. En Linux, si no se abre solo, abre una terminal y ejecuta
+unidad y ejecuta `ABRIR.CMD`. No queda ninguna ventana que cuidar: el servidor va
+oculto y se apaga solo (o con `PARAR.CMD`). En Linux, si no se abre solo, abre una terminal y ejecuta
 `sh /run/media/$USER/AJEDREZ/ABRIR.SH` (o `/media/$USER/AJEDREZ/`); si el
 puerto no tiene permiso, el lanzador pide una vez la contraseña con polkit para
 habilitar `/dev/ttyACM0`. La unidad trae `LEEME.TXT`. Hace falta una sesión de
-escritorio iniciada (no sirve la pantalla de bloqueo). El tecleado usa layout
-español ISO; para un PC con layout US hay que flashear con
-`EXTRA=-DKBD_LAYOUT_US=1`.
+escritorio iniciada (no sirve la pantalla de bloqueo).
+
+El tecleado depende del **layout físico del teclado del PC**: el firmware sale
+compilado para teclado latinoamericano (`KBD_LAYOUT=la`, el de este proyecto). En
+un PC con otro layout las teclas salen como basura y no se abre nada, asi que
+para prestar la placa hay que flashear la version adecuada:
+
+```bash
+make chess-upload-native KBD_LAYOUT=us    # teclado US (lo mas habitual)
+make chess-upload-native KBD_LAYOUT=es    # espanol ISO
+make chess-upload-native KBD_DISABLE=1    # sin tecleado automatico
+```
+
+Si aun asi no se abre, en Windows queda el registro `%TEMP%\ajedrez-due.log`
+(que puerto COM abrio y por que fallo) y la via manual: abrir la unidad y
+ejecutar `ABRIR.CMD`. Que se revisó y se corrigió para Windows esta anotado en
+`docs/notes/WINDOWS-USB.md`. Pasos concretos de flasheo (conector,
+FQBN, permisos, bossac a mano) en `docs/notes/FLASH.md`.
 
 Acceso al puerto: tu usuario no está en `uucp`, así que la subida da
 `Permission denied`. Instala la regla incluida (una vez, con sudo):

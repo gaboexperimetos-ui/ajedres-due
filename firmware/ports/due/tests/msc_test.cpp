@@ -51,6 +51,38 @@ int main() {
   make_cbw(cbw, read10, 10, 1024, true);
   msc_scsi_command(cbw, image, sizeof(image), scratch, sizeof(scratch), &r, &sense);
   check("read10", r.status == 0 && r.data_len == 1024 && r.data == image + 512);
+  // media_read es lo que usa chess.ino para teclear apenas el SO monta la unidad,
+  // en lugar de esperar un margen fijo a ciegas.
+  check("read10 marca lectura de medio", r.media_read);
+  uint8_t inq6[6] = {0x12, 0, 0, 0, 36, 0};
+  make_cbw(cbw, inq6, 6, 36, true);
+  msc_scsi_command(cbw, image, sizeof(image), scratch, sizeof(scratch), &r, &sense);
+  check("inquiry no cuenta como lectura", r.status == 0 && !r.media_read);
+  uint8_t tur6[6] = {0x00, 0, 0, 0, 0, 0};
+  make_cbw(cbw, tur6, 6, 0, false);
+  msc_scsi_command(cbw, image, sizeof(image), scratch, sizeof(scratch), &r, &sense);
+  check("test unit ready no cuenta como lectura", r.status == 0 && !r.media_read);
+
+  // READ(6): lo que manda Linux cuando el LBA y el conteo caben en 24/8 bits.
+  uint8_t read6[6] = {0x08, 0, 0, 1, 2, 0};  // LBA 1 (MSB primero), 2 sectores
+  make_cbw(cbw, read6, 6, 1024, true);
+  msc_scsi_command(cbw, image, sizeof(image), scratch, sizeof(scratch), &r, &sense);
+  check("read6", r.status == 0 && r.data_len == 1024 && r.data == image + 512 && r.media_read);
+  read6[4] = 0;  // conteo 0 = 256 bloques segun SPC, no cero bloques
+  make_cbw(cbw, read6, 6, 256 * 512, true);
+  msc_scsi_command(cbw, image, sizeof(image), scratch, sizeof(scratch), &r, &sense);
+  check("read6 desborda", r.status == 1 && sense == 0x05 && !r.media_read);
+
+  // READ(16): Windows lo usa con dispositivos que se declaran SPC-2 o
+  // superiores, y aqui el INQUIRY dice 0x04.
+  uint8_t read16[16] = {0x88, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0};
+  make_cbw(cbw, read16, 16, 1024, true);
+  msc_scsi_command(cbw, image, sizeof(image), scratch, sizeof(scratch), &r, &sense);
+  check("read16", r.status == 0 && r.data_len == 1024 && r.data == image + 512 && r.media_read);
+  read16[4] = 1;  // LBA de 64 bits por encima de 4 GB: no existe en esta imagen
+  make_cbw(cbw, read16, 16, 1024, true);
+  msc_scsi_command(cbw, image, sizeof(image), scratch, sizeof(scratch), &r, &sense);
+  check("read16 lba alto", r.status == 1 && sense == 0x05 && !r.media_read);
 
   read10[5] = 7; // LBA 7 = ultimo sector, count 2 se sale
   make_cbw(cbw, read10, 10, 1024, true);
@@ -68,10 +100,53 @@ int main() {
   msc_scsi_command(cbw, image, sizeof(image), scratch, sizeof(scratch), &r, &sense);
   check("write protegido", r.status == 1 && sense == 0x07 && r.data_out);
 
+  // MODE SENSE(6): Windows necesita el descriptor de bloque (512 bytes por
+  // sector) junto con el bit de proteccion de escritura. Antes se mandaban solo
+  // 4 bytes, que Linux tolera y Windows no.
   uint8_t mode6[6] = {0x1A, 0, 0x3F, 0, 192, 0};
   make_cbw(cbw, mode6, 6, 192, true);
   msc_scsi_command(cbw, image, sizeof(image), scratch, sizeof(scratch), &r, &sense);
-  check("mode sense wp", r.status == 0 && r.data_len == 4 && (r.data[2] & 0x80));
+  check("mode sense wp", r.status == 0 && (r.data[2] & 0x80));
+  check("mode sense cabecera", r.data_len >= 12 && r.data[0] == r.data_len - 1);
+  check("mode sense descriptor de bloque", r.data[3] == 8);
+  check("mode sense 512 por sector", r.data[10] == 0x02 && r.data[11] == 0x00);
+  check("mode sense numero de bloques",
+        r.data[6] == 0 && r.data[7] == 0 && r.data[8] == 8);
+
+  uint8_t mode6b[6] = {0x1A, 0, 0x3F, 0, 6, 0};
+  make_cbw(cbw, mode6b, 6, 6, true);
+  msc_scsi_command(cbw, image, sizeof(image), scratch, sizeof(scratch), &r, &sense);
+  check("mode sense recorta a la longitud pedida", r.status == 0 && r.data_len == 6);
+
+  uint8_t mode10[10] = {0x5A, 0, 0x3F, 0, 0, 0, 0, 0, 0, 192};
+  make_cbw(cbw, mode10, 10, 192, true);
+  msc_scsi_command(cbw, image, sizeof(image), scratch, sizeof(scratch), &r, &sense);
+  check("mode sense10 wp", r.status == 0 && (r.data[3] & 0x80));
+  check("mode sense10 cabecera",
+        r.data_len >= 20 && ((r.data[0] << 8) | r.data[1]) == (int)r.data_len - 2);
+  check("mode sense10 descriptor", r.data[6] == 0 && r.data[7] == 12);
+  check("mode sense10 512 por sector", r.data[18] == 0x02 && r.data[19] == 0x00);
+  check("mode sense10 bloques", r.data[15] == 8);
+
+  // REPORT LUNS debe anunciar una LUN, no cero (Windows deja de ver la unidad).
+  uint8_t luns[12] = {0xA0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 0};
+  make_cbw(cbw, luns, 12, 16, true);
+  msc_scsi_command(cbw, image, sizeof(image), scratch, sizeof(scratch), &r, &sense);
+  check("report luns", r.status == 0 && r.data_len == 16 && r.data[3] == 8 && r.data[7] == 1);
+
+  // Plan de la fase de datos: sin paquete de tamano cero cuando la longitud es
+  // multiplo de 512 el host no cierra la transferencia (bug de Windows).
+  MscDataPhase plan;
+  msc_plan_in(0, MSC_MAX_PACKET, &plan);
+  check("plan vacio", plan.packets == 0 && !plan.zlp);
+  msc_plan_in(13, MSC_MAX_PACKET, &plan);
+  check("plan csw", plan.packets == 1 && plan.last_len == 13 && !plan.zlp);
+  msc_plan_in(512, MSC_MAX_PACKET, &plan);
+  check("plan un sector", plan.packets == 1 && plan.last_len == 512 && plan.zlp);
+  msc_plan_in(1024, MSC_MAX_PACKET, &plan);
+  check("plan dos sectores", plan.packets == 2 && plan.zlp);
+  msc_plan_in(1500, MSC_MAX_PACKET, &plan);
+  check("plan 1500", plan.packets == 3 && plan.last_len == 476 && !plan.zlp);
 
   uint8_t tur[6] = {0x00, 0, 0, 0, 0, 0};
   make_cbw(cbw, tur, 6, 0, true);

@@ -30,6 +30,9 @@ monitor: va por el ATmega16U2 que hace de puente USB-serie. El **Native** pasa
 
 ## Comandos
 
+Flasheo paso a paso (conector, FQBN, permisos, `bossac` a mano y verificacion):
+`docs/notes/FLASH.md`.
+
 ```bash
 make due          # compila blink/blink.ino
 make due-upload   # compila y sube por /dev/ttyACM0
@@ -44,9 +47,12 @@ monitor (`+`, `-`, `0`, `?`).
 Motor propio sin librerias: reglas completas (enroque, al paso, promocion),
 alfa-beta con quiescencia, tablas de piezas e iterative deepening. La Due
 solo es el motor: no imprime el tablero por serie, recibe comandos por USB
-nativo (`SerialUSB`) y responde. Unos 90 KB de flash y 51 KB de RAM (52 % de
-la SRAM: tabla de transposicion de 2048 entradas con claves Zobrist aprovecha
-el espacio libre).
+nativo (`SerialUSB`) y responde. Unos 115 KB de flash (22 % de 512 KB) y
+51 KB de RAM (52 % de la SRAM: tabla de transposicion de 2048 entradas con claves
+Zobrist aprovecha el espacio libre). Del gasto de flash, 64 KB son literalmente la
+unidad `AJEDREZ` (`chess/msc_image.h` incrusta la imagen FAT12 entera) y 6,6 KB el
+libro de aperturas: el nucleo, el USB y el motor suman unos 44 KB. Se mide con
+`make size`.
 
 El USB nativo es un dispositivo compuesto con tres funciones:
 
@@ -54,16 +60,33 @@ El USB nativo es un dispositivo compuesto con tres funciones:
 - **HID**: teclado para abrir el tablero automaticamente (abajo).
 - **MSC de solo lectura**: unidad FAT12 de 64 KB etiquetada `AJEDREZ` con
   `INDEX.HTM`, `APP.JS`, `STYLE.CSS`, `ICON.SVG`, `ABRIR.CMD`,
-  `SERVIDOR.PS1`, `ABRIR.SH`, `SERVIDOR.PY` y `LEEME.TXT`. La imagen se
+  `SERVIDOR.PS1`, `PARAR.CMD`, `ABRIR.SH`, `SERVIDOR.PY` y `LEEME.TXT`. La imagen se
   genera en `chess/msc_image.h` con `tools/mkfat.py` al compilar; no se
   escribe en la unidad.
 
+Estos atajos se usan desde la raiz del proyecto (`boards.txt` del core
+`arduino:sam` llama **Programming** a `arduino_due_x_dbg` y **Native** a
+`arduino_due_x`; el default del Makefile es Programming):
+
 ```bash
-make chess-native        # compila con el FQBN del USB nativo
-make chess-upload-native # lo sube (misma regla udev que abajo)
-make check               # perft + protocolo + MSC + FAT12 en el PC
+make chess-upload-native # subir el firmware por el USB nativo  -> arduino_due_x
+make chess-upload        # subirlo por el puerto de programacion -> arduino_due_x_dbg
+make chess-native        # solo compilar, FQBN nativo
+make check               # motor + MSC + teclado + FAT12 + lanzadores en el PC
+make mock                # tipa el firmware contra cabeceras simuladas (sin placa)
+make fat                 # regenera chess/msc_image.h y web/ajedrez.img
 make desktop             # Linux: instala app, acceso directo y auto-apertura al conectar USB
 ```
+
+Cambiar de conector solo cambia como entra el binario en la flash (bossac por
+SAM-BA). El firmware resultante es el mismo y **las tres funciones USB (CDC +
+HID + MSC) solo aparecen conectando el conector Native**; por el Programming hay
+puerto serie pero ni unidad ni teclado.
+
+Variables del firmware (afectan al binario, no son de ejecucion):
+`KBD_LAYOUT=la|es|us` (distribucion fisica del teclado del PC destino, defecto
+`la`), `KBD_DEBUG=1` (trazas por serie) y `KBD_DISABLE=1` (sin tecleado
+automatico). Ejemplo: `make chess-upload KBD_LAYOUT=us`.
 
 En **Windows**, al conectar el USB nativo aparece la unidad `AJEDREZ` y la
 Due pulsa **Win+R**, escribe el comando que busca `ABRIR.CMD` en `D:`..`Z:`
@@ -74,9 +97,9 @@ local abre el puerto COM de la Due y hace de puente HTTP para el protocolo,
 asi que la web se conecta sola: no hay que pulsar nada ni elegir puerto. Si la
 web se sirve sin ese lanzador (`make web` o GitHub Pages), usa Web Serial como
 respaldo y la primera vez hay que pulsar **Conectar Due (USB)** y elegir el
-puerto. La ventana de PowerShell
-queda minimizada mientras sirve; se apaga sola tras 60 min sin peticiones (o al
-cerrarla). La unidad es de solo lectura; no se puede copiar
+puerto. PowerShell queda oculto (sin
+ventana que cuidar) y el servidor se apaga solo tras 60 min sin peticiones, o ya
+mismo ejecutando `PARAR.CMD` de la unidad. La unidad es de solo lectura; no se puede copiar
 nada a ella. Algun antivirus puede avisar de un USB que emula teclado y lanza
 un script: el tecleado y el lanzador son visibles y solo deben usarse en
 equipos propios o con permiso.
@@ -84,8 +107,9 @@ equipos propios o con permiso.
 En **otro PC Linux** no hace falta instalar nada: la Due detecta que el host
 no es Windows y teclea **Ctrl+Alt+T** (terminal) o, si no hay respuesta,
 **Alt+F2** (dialogo de ejecutar) con
-`sh /run/media/*/AJEDREZ/ABRIR.SH || sh /media/*/AJEDREZ/ABRIR.SH` (con
-`sh -c "..."` en Alt+F2). El lanzador arranca `SERVIDOR.PY` (solo Python 3
+`sh /run/media/$USER/AJEDREZ/ABRIR.SH || sh /media/$USER/AJEDREZ/ABRIR.SH` (con
+`sh -c "..."` en Alt+F2). Se usa `$USER` y no `*` porque el asterisco cae en una
+tecla distinta segun la distribucion. El lanzador arranca `SERVIDOR.PY` (solo Python 3
 estandar) y abre el navegador por defecto en `127.0.0.1:8123`; la web se
 conecta sola. Si el puerto no da permiso (CachyOS/Arch no meten al usuario en
 `dialout`), el servidor lo detecta y pide una vez la contrasena con el dialogo
@@ -107,27 +131,36 @@ udev de abajo.
 ### Teclado HID al conectar
 
 La Due espera a que el PC empiece a leer la unidad MSC (`KBD_OPEN_AFTER_MS`
-= 2 s y `KBD_MOUNT_MS` = 8 s de margen). Detecta Windows si el host pidio el
-descriptor de cadena Microsoft OS (`0xEE`) o si la secuencia de peticiones de
-cadenas incluye `wLength` 4 (Windows lo pide siempre, aunque no repita `0xEE`);
-Linux pide todas las cadenas con `wLength` `0xFF`. En Windows pulsa **Win+R**,
-escribe
-`KBD_OPEN_URL` y Enter. Si no, detecta Linux y pulsa **Ctrl+Alt+T**; si no
-obtiene respuesta en `KBD_LINUX_RETRY_MS`, reintenta con **Alt+F2** y el
-comando entre comillas. El tecleo es no bloqueante: el MSC y el protocolo
-siguen respondiendo mientras escribe, y el LED 13 se enciende durante la
-secuencia. Reintenta hasta `KBD_TRIES` veces (3) si el servidor no confirma
-con un comando; usa la tabla Spanish ISO por defecto, compila con
-`EXTRA=-DKBD_LAYOUT_US=1` para US.
+= 2 s y `KBD_MOUNT_MS` = 8 s de margen, porque en un Windows limpio la letra de
+unidad tarda). Detecta Windows si el host pidio el descriptor de cadena
+Microsoft OS (`0xEE`) o si la secuencia de peticiones de cadenas incluye
+`wLength` 4 (Windows lo pide siempre, aunque no repita `0xEE`); Linux pide todas
+las cadenas con `wLength` `0xFF`. Si la deteccion falla no pasa nada: los
+reintentos alternan la via de Windows y la de Linux, y teclear la secuencia del
+otro sistema no hace nada.
 
-El comando de Windows es
-`cmd /c for %d in (D E F G H I J K L M N O P Q R S T U V W X Y Z) do @if exist %d:\abrir.cmd call %d:\abrir.cmd`.
-El de Linux es
-`sh /run/media/*/AJEDREZ/ABRIR.SH || sh /media/*/AJEDREZ/ABRIR.SH`
-(y la variante `sh -c "..."` para Alt+F2). Para cambiarlos edita
-`#define KBD_OPEN_URL`, `KBD_LINUX_CMD` o `KBD_LINUX_RUN` en
-`chess/chess.ino` (las comillas no se pasan bien por `-D`). Para desactivar
-el teclado del todo compila con `EXTRA=-DKBD_DISABLE=1`. En tu PC con
+En Windows pulsa **Win+R** (Win = modificador `0x40`, `R` = usage `0x15`),
+teclea `KBD_OPEN_URL` y Enter. En Linux pulsa **Ctrl+Alt+T** (`T` = `0x17` con
+`LCTRL|LALT`); si no hay respuesta en `KBD_LINUX_RETRY_MS` reintenta con
+**Alt+F2** (`F2` = `0x3C`; `0x3B` es F1) y el comando entre comillas. El tecleo
+es no bloqueante: el MSC y el protocolo siguen respondiendo mientras escribe, y
+el LED 13 se enciende durante la secuencia. Reintenta hasta `KBD_TRIES` (4)
+veces si ningun comando confirma que el servidor abrio el puerto.
+
+La tabla de escaneo completa esta en `chess/kbd_core.cpp`, sin dependencias de
+Arduino y probada en `tests/kbd_test.cpp`: `la` (latinoamericano, defecto), `es`
+(Espana ISO) y `us`. Es la distribucion **fisica** del teclado del PC destino: si
+no coincide, el comando sale como basura y no se abre nada, aunque la unidad y el
+tablero seguiran funcionando. Antes de teclear, `kbd_can_type()` descarta las
+secuencias con caracteres sin tecla en esa distribucion.
+
+Los comandos se editan en `chess/chess.ino` (las comillas no se pasan bien por
+`-D`): Windows usa
+`cmd /c for %d in (D E ... Z) do if exist %d:\ABRIR.CMD call %d:\ABRIR.CMD` y
+Linux `sh /run/media/$USER/AJEDREZ/ABRIR.SH || sh /media/$USER/AJEDREZ/ABRIR.SH`.
+Hay tambien consola por serie, sin reflashear: `kbd off` apaga el tecleado,
+`kbd on` lo reactiva y fuerza un intento, `kbd now` lanza uno al momento y
+`kbd info` dice layout, host detectado, intentos y si hubo confirmacion. En tu PC con
 `make desktop`, `usb-watch.sh` envia `kbd off` al firmware en cuanto detecta
 la Due para que no se teclee; en otro Linux no hay servicio y se usa la
 secuencia HID de Linux. Aviso: la Due escribira esas teclas al conectarla; es
@@ -145,9 +178,11 @@ aceptan.
 | `go <nivel>` | `best <uci> <st> <chk> <FEN>` |
 | `ping` | `pong` |
 
-`st`: 0 sigue, 1 mate, 2 ahogado. `chk`: 1 si el lado que mueve esta en
-jaque. Niveles 1..5: profundidad maxima 1/2/3/5/8 y tiempo 120/300/800/
-1800/4000 ms. En la web: Humano vs Maquina, Maquina vs Maquina y Humano vs
+`st`: 0 sigue, 1 mate, 2 ahogado, 3 tablas por 50 jugadas, 4 tablas por
+repeticion triple. `chk`: 1 si el lado que mueve esta en jaque. Niveles 1..5:
+profundidad maxima 0/2/3/5/64 (0 = sin limite, solo manda el tiempo) y tiempo
+300/800/1800/12000 ms desde el nivel 2; el 1 juega casi al azar y el 5 busca a
+tiempo completo sin consultar el libro. En la web: Humano vs Maquina, Maquina vs Maquina y Humano vs
 Humano, con seleccion por clicks, resaltado de jugadas legales, giro,
 deshacer y promocion automatica a dama.
 
