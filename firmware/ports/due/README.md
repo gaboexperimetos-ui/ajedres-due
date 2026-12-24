@@ -47,9 +47,12 @@ monitor (`+`, `-`, `0`, `?`).
 Motor propio sin librerias: reglas completas (enroque, al paso, promocion),
 alfa-beta con quiescencia, tablas de piezas e iterative deepening. La Due
 solo es el motor: no imprime el tablero por serie, recibe comandos por USB
-nativo (`SerialUSB`) y responde. Unos 90 KB de flash y 51 KB de RAM (52 % de
-la SRAM: tabla de transposicion de 2048 entradas con claves Zobrist aprovecha
-el espacio libre).
+nativo (`SerialUSB`) y responde. Unos 115 KB de flash (22 % de 512 KB) y
+51 KB de RAM (52 % de la SRAM: tabla de transposicion de 2048 entradas con claves
+Zobrist aprovecha el espacio libre). Del gasto de flash, 64 KB son literalmente la
+unidad `AJEDREZ` (`chess/msc_image.h` incrusta la imagen FAT12 entera) y 6,6 KB el
+libro de aperturas: el nucleo, el USB y el motor suman unos 44 KB. Se mide con
+`make size`.
 
 El USB nativo es un dispositivo compuesto con tres funciones:
 
@@ -57,7 +60,7 @@ El USB nativo es un dispositivo compuesto con tres funciones:
 - **HID**: teclado para abrir el tablero automaticamente (abajo).
 - **MSC de solo lectura**: unidad FAT12 de 64 KB etiquetada `AJEDREZ` con
   `INDEX.HTM`, `APP.JS`, `STYLE.CSS`, `ICON.SVG`, `ABRIR.CMD`,
-  `SERVIDOR.PS1`, `ABRIR.SH`, `SERVIDOR.PY` y `LEEME.TXT`. La imagen se
+  `SERVIDOR.PS1`, `PARAR.CMD`, `ABRIR.SH`, `SERVIDOR.PY` y `LEEME.TXT`. La imagen se
   genera en `chess/msc_image.h` con `tools/mkfat.py` al compilar; no se
   escribe en la unidad.
 
@@ -94,9 +97,9 @@ local abre el puerto COM de la Due y hace de puente HTTP para el protocolo,
 asi que la web se conecta sola: no hay que pulsar nada ni elegir puerto. Si la
 web se sirve sin ese lanzador (`make web` o GitHub Pages), usa Web Serial como
 respaldo y la primera vez hay que pulsar **Conectar Due (USB)** y elegir el
-puerto. La ventana de PowerShell
-queda minimizada mientras sirve; se apaga sola tras 60 min sin peticiones (o al
-cerrarla). La unidad es de solo lectura; no se puede copiar
+puerto. PowerShell queda oculto (sin
+ventana que cuidar) y el servidor se apaga solo tras 60 min sin peticiones, o ya
+mismo ejecutando `PARAR.CMD` de la unidad. La unidad es de solo lectura; no se puede copiar
 nada a ella. Algun antivirus puede avisar de un USB que emula teclado y lanza
 un script: el tecleado y el lanzador son visibles y solo deben usarse en
 equipos propios o con permiso.

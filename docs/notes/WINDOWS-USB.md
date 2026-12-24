@@ -59,6 +59,22 @@ Linux del proyecto funcionaba. Debajo, lo comprobado contra el core
   y `validate_image`): BPB, geometria, cadenas, FAT espejo, cadenas de clusters,
   fechas DOS y que los archivos de Windows esten en ASCII/CRLF. Un build roto no
   llega a la placa.
+- **Comandos SCSI de 6 y 16 bytes.** Faltaban `READ(6)` (0x08) y `READ(16)` (0x88)
+  y el INQUIRY se declara SPC-2 (`scratch[2] = 0x04`): un host que eligiera esos
+  formatos recibia *check condition*. Con `READ CAPACITY(16)` respondiendo, era una
+  incoherencia del bot.
+- **Cuándo teclear.** Antes: 2 s tras arrancar + 8 s fijos. Ahora se dispara con la
+  **primera lectura real de la imagen** (`msc_media_read()`, mas 1,2 s para que la
+  letra este asignada) y el tope de 9 s solo cubre el caso de host que no monta. El
+  primer intento usa la lista corta `D..I` (la mitad de caracteres) y los reintentos
+  el barrido `D..Z`, con esperas 6/12/20 s.
+- **Nada que cuidar en Windows.** `ABRIR.CMD` lanza PowerShell con
+  `-WindowStyle Hidden`: no queda la ventana minimizada que habia que no cerrar (y
+  que alguien cerraba, dejando el tablero sin puente). `PARAR.CMD` lo detiene cuando
+  se quiera, por el pid de `%TEMP%\ajedrez-due.pid` o por la linea de mando.
+- **Medicion.** `SERVIDOR.PS1` apunta en el log cuanto tardo en servir y cuando llego
+  la primera peticion; `make size` desglosa la flash (de ~22 %, 12,2 puntos son la
+  imagen FAT12 incrustada).
 - `tests/windows_test.py`: paridad PS1 <-> PY <-> firmware <-> FAT12 (lista
   blanca, lanzadores, archivos servidos existentes, geometria SCSI vs BPB, ZLP).
 - `make check` tipa el sketch y el teclado con las tres distribuciones

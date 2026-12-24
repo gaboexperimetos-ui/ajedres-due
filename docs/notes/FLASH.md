@@ -94,6 +94,10 @@ touch de 1200 bps por ti.
      `kbd tries N`, `kbd acked 0|1`
    - `kbd now` fuerza un tecleado; el **LED 13** se enciende mientras teclea.
 4. `new` y `go 2` deben responder `best ...`.
+5. En Windows no queda ninguna ventana que cuidar: PowerShell se lanza con
+   `-WindowStyle Hidden`. Para parar el servidor antes de los 60 min, `PARAR.CMD`
+   (mata el proceso por el pid de `%TEMP%\ajedrez-due.pid` y, si falta, por la
+   linea de mando).
 
 Sin `make desktop`, el tecleado dispara al conectar la placa; con `make desktop`
 el servicio `ajedrez-due-watch` manda `kbd off` solo. Para no flashear con
@@ -114,6 +118,26 @@ caliente y se pierde al desconectar.
    KBD_LAYOUT=us`.
 
 Detalle técnico de qué se corrigió para Windows: `WINDOWS-USB.md`.
+
+## Cuanto ocupa en flash
+
+`make size` (o `scripts/firmware-size.sh`) lee el `.elf` y desglosa:
+
+| Pieza | Bytes | % de 512 KB |
+|---|---|---|
+| imagen FAT12 de la unidad (`chess/msc_image.h`) | 65 536 | 12,2 |
+| libro de aperturas (829 × 8) | 6 632 | 1,2 |
+| nucleo + USB + motor | ~44 000 | ~8,4 |
+| **total** | **~115 000** | **~22** |
+
+La mitad del gasto es la unidad `AJEDREZ`, que es lo que permite prestar la placa
+sin instalar nada: son 64 KB de flash a cambio de no depender de que el otro PC
+tenga python, .NET ni acceso a internet. Si alguna vez hace falta recuperar ese
+espacio, la via es achicar la imagen (`IMAGE_SIZE` en `tools/mkfat.py` despues de
+quitar peso de `web/app.js` y `SERVIDOR.PS1`), no quitar la unidad.
+
+`chess/msc_image.h` se regenera solo al compilar; `make fat` lo fuerza, y el build
+avisa del espacio libre dentro de la unidad (ahora ~3,5 KB).
 
 ## 6. Si algo del USB se comporta raro
 

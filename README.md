@@ -80,8 +80,8 @@ detecta el PC por las peticiones de descriptores USB (el descriptor Microsoft OS
 `0xFF`); si la deteccion falla, los reintentos alternan las dos vias, porque
 teclar la secuencia del otro sistema no hace nada. En Windows pulsa Win+R, busca
 `ABRIR.CMD` de la letra `D:` a la `Z:` y lo ejecuta; el lanzador levanta un
-servidor local en `127.0.0.1:8123` (PowerShell minimizado, se apaga tras 60 min
-sin peticiones), reutiliza el servidor si ya habia uno y abre Edge/Chrome en modo
+servidor local en `127.0.0.1:8123` (PowerShell oculto, se apaga tras 60 min
+sin peticiones, o ya con `PARAR.CMD`), reutiliza el servidor si ya habia uno y abre Edge/Chrome en modo
 app con un perfil propio, sin internet ni instalar nada.
 En Linux teclea Ctrl+Alt+T (o Alt+F2 como respaldo) con
 `sh /run/media/$USER/AJEDREZ/ABRIR.SH || sh /media/$USER/AJEDREZ/ABRIR.SH`;
@@ -118,8 +118,8 @@ falta la regla udev (`scripts/99-arduino-due.rules`).
 En el PC prestado no hay que instalar nada: conecta la placa por el **USB
 nativo** (el Programming solo da puerto serie). Aparece la unidad `AJEDREZ` y,
 tras unos segundos, se abre el tablero. En Windows, si no se abre solo, abre la
-unidad y ejecuta `ABRIR.CMD`; deja abierta la ventana minimizada de PowerShell
-mientras juegas. En Linux, si no se abre solo, abre una terminal y ejecuta
+unidad y ejecuta `ABRIR.CMD`. No queda ninguna ventana que cuidar: el servidor va
+oculto y se apaga solo (o con `PARAR.CMD`). En Linux, si no se abre solo, abre una terminal y ejecuta
 `sh /run/media/$USER/AJEDREZ/ABRIR.SH` (o `/media/$USER/AJEDREZ/`); si el
 puerto no tiene permiso, el lanzador pide una vez la contraseña con polkit para
 habilitar `/dev/ttyACM0`. La unidad trae `LEEME.TXT`. Hace falta una sesión de

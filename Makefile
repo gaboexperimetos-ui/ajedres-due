@@ -7,7 +7,7 @@ KBD_DEBUG ?= 0
 KBD_DISABLE ?= 0
 DETECT  := scripts/detect-mcu.sh
 
-.PHONY: help detect test due due-upload monitor tree clean chess chess-upload chess-native chess-upload-native check mock fat web desktop chess-book
+.PHONY: help detect test due due-upload monitor tree clean chess chess-upload chess-native chess-upload-native check mock fat size web desktop chess-book
 # Variables de compilacion de la Due:
 #   EXTRA        defines extra, ej. EXTRA=-DMSC_SEND_TIMEOUT_MS=500
 #   KBD_LAYOUT   teclado del PC destino: la (defecto) | es | us
@@ -27,6 +27,7 @@ help:
 	@echo "make chess-book  - Reentrena el libro de aperturas por autojuego"
 	@echo "make check       - Pruebas del firmware en el PC (motor, MSC, teclado, Windows, FAT12)"
 	@echo "make fat         - Regenera la imagen FAT12 de la unidad MSC (chess/msc_image.h)"
+	@echo "make size          - Cuanta flash y SRAM usa el firmware compilado"
 	@echo "make web         - Sirve el tablero web en http://localhost:8000"
 	@echo "make desktop     - Instala la app, el acceso directo y la auto-apertura USB"
 	@echo "make monitor     - Abre el monitor serie a 115200"
@@ -67,6 +68,9 @@ check:
 
 mock:
 	@$(MAKE) -C $(DUE_DIR) mock
+
+size:
+	@./scripts/firmware-size.sh
 
 fat:
 	@$(MAKE) -C $(DUE_DIR) fat
