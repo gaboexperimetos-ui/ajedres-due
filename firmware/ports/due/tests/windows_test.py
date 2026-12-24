@@ -143,6 +143,22 @@ def check_firmware_matches_disk():
         check("kbd_test valida tecleabilidad y pasos", "kbd_can_type" in
           (ROOT / "tests" / "kbd_test.cpp").read_text(encoding="utf-8"),
           "es el test de C++ quien usa las tablas reales de kbd_core")
+    # Autodeteccion de distribucion: la escalera kbdWin/kbdAny prueba la, us y es
+    # en el mismo binario, y hay mando para fijarla a mano.
+    check("chess.ino tiene escalera de layouts", "kbdWin[]" in ino and "kbdAny[]" in ino)
+    check("el layout se pasa en tiempo de ejecucion",
+          re.search(r"Kbd\.start\(t\.mode, t\.text, t\.layout\)", ino) is not None,
+          "sin tercer argumento seguiria usando el layout de compilacion")
+    for mando in ("kbd layout ", "kbd auto", "kbd retry"):
+        check(f"consola admite {mando.strip()}", mando in ino)
+    check("kbd info dice que layout se esta probando", "kbd guess" in ino)
+    check("el plan lo construye kbd_core", "kbd_plan_build(" in ino and
+          "uint8_t kbd_plan_build(" in read_text(ROOT / "chess" / "kbd_core.cpp"),
+          "la rotacion y el deduplicado tienen que ser puro y testables")
+    check("no hay layout duplicado en el plan", "KBD_PLAN_MAX" in ino)
+    check("LEEME no manda reflashear por layout", "flashear" not in
+          read_text(WINDOWS_DIR / "LEEME.TXT").lower(),
+          "la escalera kbdWin/kbdAny ya prueba la/us/es en el mismo binario")
     # El primer intento tiene que ser mas corto que el barrido completo.
     a = re.search(r'#define KBD_OPEN_URL "(.*)"', ino)
     b = re.search(r'#define KBD_OPEN_ALL "(.*)"', ino)

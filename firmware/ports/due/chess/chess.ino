@@ -9,6 +9,8 @@
 // Tras montar la unidad emula un teclado HID para abrir el tablero: Win+R +
 // ABRIR.CMD en Windows, Ctrl+Alt+T (o Alt+F2) + ABRIR.SH en Linux.
 // KBD_DISABLE=1 lo quita del todo.
+static const char *kbdName(uint8_t layout);
+
 // Consola: USB nativo si esta conectado; si no, la UART del puerto
 // Programming (emuladores y monitor serie clasico).
 
@@ -53,7 +55,17 @@
 #define KBD_RETRY_MAX_MS 20000
 #endif
 #ifndef KBD_TRIES
-#define KBD_TRIES 4
+#define KBD_TRIES 6
+#endif
+// Espera entre intentos mientras se esta adivinando la distribucion del teclado.
+// Es corta a proposito: si el primer tecleado era del layout equivocado, no hace
+// falta esperar 12 s para probar el siguiente.
+#ifndef KBD_GUESS_MS
+#define KBD_GUESS_MS 5000
+#endif
+// Cuantos intentos entran todavia en la fase de adivinanza de layout.
+#ifndef KBD_GUESS_TRIES
+#define KBD_GUESS_TRIES 3
 #endif
 
 static char linea[160];
@@ -77,37 +89,70 @@ Stream &consola() {
 }
 
 #ifndef KBD_DISABLE
-static const char *kbdLayoutName() {
-  return KBD_LAYOUT == KBD_LAYOUT_US ? "us" : (KBD_LAYOUT == KBD_LAYOUT_ES ? "es" : "la");
-}
+static const char *kbdLayoutName() { return kbdName(KBD_LAYOUT); }
 
-// Estrategia del intento n. Si el PC no se reconocio como Windows se prueba
-// primero la via de Windows (es lo que falla al prestar la placa) y despues la
-// de Linux: teclear la secuencia del otro sistema no hace nada, asi que los
-// intentos cruzados son inofensivos y cubren una deteccion fallida.
-struct KbdTry {
-  uint8_t mode;
-  const char *text;
+// Estrategia del intento n. Cada distribucion que no acierta cuesta unos 3 s de
+// teclas basura en pantalla, pero evita tener que reflashear segun el PC: las
+// tablas la/us/es ya estan compiladas en kbd_core, asi que elegir una u otra en
+// tiempo de ejecucion no cuesta flash.
+// Host reconocido como Windows: solo Win+R, y las letras cortas con los tres
+// layouts antes de perder un intento con el barrido D..Z.
+static const KbdTry kbdWin[] = {
+  {KBD_LAYOUT_LA, KBD_MODE_WIN_RUN, KBD_OPEN_URL},
+  {KBD_LAYOUT_US, KBD_MODE_WIN_RUN, KBD_OPEN_URL},
+  {KBD_LAYOUT_ES, KBD_MODE_WIN_RUN, KBD_OPEN_URL},
+  {KBD_LAYOUT_LA, KBD_MODE_WIN_RUN, KBD_OPEN_ALL},
 };
 
-static KbdTry kbdPick(uint8_t n) {
-  // Lista corta en el primer tecleado, barrido D..Z a partir del segundo.
-  if (msc_host_windows()) return {KBD_MODE_WIN_RUN, n <= 1 ? KBD_OPEN_URL : KBD_OPEN_ALL};
-  if (n <= 1) return {KBD_MODE_WIN_RUN, KBD_OPEN_URL};
-  if (n == 2) return {KBD_MODE_LINUX_TERM, KBD_LINUX_CMD};
-  return {KBD_MODE_WIN_RUN, KBD_OPEN_ALL};
+// Host sin reconocer: se alternan las vias, porque teclear la secuencia del otro
+// sistema no hace nada y cubre una deteccion fallida.
+static const KbdTry kbdAny[] = {
+  {KBD_LAYOUT_LA, KBD_MODE_WIN_RUN, KBD_OPEN_URL},
+  {KBD_LAYOUT_US, KBD_MODE_WIN_RUN, KBD_OPEN_URL},
+  {KBD_LAYOUT_LA, KBD_MODE_LINUX_TERM, KBD_LINUX_CMD},
+  {KBD_LAYOUT_ES, KBD_MODE_WIN_RUN, KBD_OPEN_URL},
+  {KBD_LAYOUT_LA, KBD_MODE_LINUX_RUN, KBD_LINUX_RUN},
+  {KBD_LAYOUT_LA, KBD_MODE_WIN_RUN, KBD_OPEN_ALL},
+};
+
+#define KBD_WIN_N (uint8_t)(sizeof(kbdWin) / sizeof(kbdWin[0]))
+#define KBD_ANY_N (uint8_t)(sizeof(kbdAny) / sizeof(kbdAny[0]))
+#define KBD_PLAN_MAX (uint8_t)(KBD_ANY_N > KBD_WIN_N ? KBD_ANY_N : KBD_WIN_N)
+
+static uint8_t kbdPin = KBD_LAYOUT_COUNT;  // COUNT = autodetectar
+static KbdTry kbdPlan[KBD_PLAN_MAX];
+static uint8_t kbdPlanN = 0;
+
+// kbd_plan_build (en kbd_core, probado en kbd_test) reasigna los marcadores
+// LA/US/ES de las filas segun la distribucion con la que se compilo el binario,
+// que es la que hay que intentar primero, y queda repeticiones si se fijo una.
+// Se reconstruye en cada intento: son seis filas, y asi no hay estado que
+// sincronizar cuando cambia el host detectado o el fijado por consola.
+static void kbdBuildPlan() {
+  bool win = msc_host_windows();
+  const KbdTry *rows = win ? kbdWin : kbdAny;
+  uint8_t n = win ? KBD_WIN_N : KBD_ANY_N;
+  kbdPlanN = kbd_plan_build(kbdPlan, KBD_PLAN_MAX, rows, n, KBD_LAYOUT, kbdPin);
+}
+
+static const char *kbdName(uint8_t layout) {
+  return layout == KBD_LAYOUT_US ? "us" : (layout == KBD_LAYOUT_ES ? "es" : "la");
 }
 
 static void kbdStart() {
-  KbdTry t = kbdPick(kbd_tries);
-  if (!kbd_can_type(KBD_LAYOUT, t.text)) {
+  kbdBuildPlan();
+  if (!kbdPlanN) return;
+  KbdTry t = kbdPlan[(uint8_t)((kbd_tries - 1) % kbdPlanN)];
+  if (!kbd_can_type(t.layout, t.text)) {
     consola().println("ERR kbd layout: el comando tiene caracteres sin tecla");
     return;
   }
-  Kbd.start(t.mode, t.text);
-  if (t.mode == KBD_MODE_WIN_RUN) consola().println("DBG kbd win+run");
-  else if (t.mode == KBD_MODE_LINUX_TERM) consola().println("DBG kbd linux term");
-  else consola().println("DBG kbd linux alt-f2");
+  Kbd.start(t.mode, t.text, t.layout);
+  consola().print("DBG kbd ");
+  consola().print(kbdName(t.layout));
+  if (t.mode == KBD_MODE_WIN_RUN) consola().println(" win+run");
+  else if (t.mode == KBD_MODE_LINUX_TERM) consola().println(" linux term");
+  else consola().println(" linux alt-f2");
 }
 #endif
 
@@ -151,9 +196,57 @@ void loop() {
         largo = 0;
         continue;
       }
+      // Forzar un intento desde el principio (sirve tras cambiar de PC con la
+      // placa ya conectada).
+      if (largo && !strcmp(linea, "kbd retry")) {
+        kbd_started = false;
+        kbd_acked = false;
+        kbd_tries = 0;
+        kbd_force = true;
+        consola().println("ok kbd retry");
+        largo = 0;
+        continue;
+      }
+      // Fijar la distribucion a mano salta la adivinanza: menos teclas basura
+      // en pantalla cuando ya se sabe que teclado tiene el PC.
+      if (largo && !strncmp(linea, "kbd layout ", 11)) {
+        const char *w = linea + 11;
+        uint8_t pin = KBD_LAYOUT_COUNT;
+        if (!strcmp(w, "la")) pin = KBD_LAYOUT_LA;
+        else if (!strcmp(w, "us")) pin = KBD_LAYOUT_US;
+        else if (!strcmp(w, "es")) pin = KBD_LAYOUT_ES;
+        if (pin == KBD_LAYOUT_COUNT) {
+          consola().println("ERR kbd layout: la|es|us");
+        } else {
+          kbdPin = pin;
+          kbd_started = false;
+          kbd_acked = false;
+          kbd_tries = 0;
+          kbd_force = true;
+          consola().print("ok kbd layout ");
+          consola().println(kbdName(pin));
+        }
+        largo = 0;
+        continue;
+      }
+      if (largo && !strcmp(linea, "kbd auto")) {
+        kbdPin = KBD_LAYOUT_COUNT;
+        kbd_started = false;
+        kbd_acked = false;
+        kbd_tries = 0;
+        kbd_force = true;
+        consola().println("ok kbd auto");
+        largo = 0;
+        continue;
+      }
       if (largo && !strcmp(linea, "kbd info")) {
         consola().print("kbd layout ");
-        consola().println(kbdLayoutName());
+        consola().println(kbdLayoutName());  // la del binario, por si acaso
+        kbdBuildPlan();
+        consola().print("kbd guess ");
+        consola().print(kbdPin == KBD_LAYOUT_COUNT ? "auto" : kbdName(kbdPin));
+        consola().print(" intentos ");
+        consola().println((unsigned int)kbdPlanN);
         consola().print("kbd host ");
         consola().println(msc_host_windows() ? "windows" : (msc_host_seen() ? "otro" : "sin host"));
         consola().print("kbd mount ");
@@ -191,8 +284,12 @@ void loop() {
         kbdStart();
       }
     } else if (!kbd_acked && kbd_tries < KBD_TRIES && !Kbd.runActive()) {
-      unsigned long espera = (unsigned long)KBD_RETRY_MS << (kbd_tries - 1);
-      if (espera > (unsigned long)KBD_RETRY_MAX_MS) espera = KBD_RETRY_MAX_MS;
+      unsigned long espera;
+      if (kbdPin == KBD_LAYOUT_COUNT && kbd_tries <= KBD_GUESS_TRIES) espera = KBD_GUESS_MS;
+      else {
+        espera = (unsigned long)KBD_RETRY_MS << (kbd_tries - KBD_GUESS_TRIES);
+        if (espera > (unsigned long)KBD_RETRY_MAX_MS) espera = KBD_RETRY_MAX_MS;
+      }
       if ((unsigned long)(millis() - kbd_last) >= espera) {
         kbd_tries++;
         kbd_last = millis();

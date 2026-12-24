@@ -86,6 +86,143 @@ static bool readDefine(const char *path, const char *name, std::string *out) {
   return !val.empty();
 }
 
+// KBD_LINUX_RUN es una concatenacion de macros, no una cadena: se reconstruye.
+static bool resolveText(const char *name, std::string *out) {
+  if (!strcmp(name, "KBD_LINUX_RUN")) {
+    std::string base;
+    if (!readDefine("../chess/chess.ino", "KBD_LINUX_CMD", &base)) return false;
+    *out = std::string("sh -c \"") + base + "\"";
+    return true;
+  }
+  return readDefine("../chess/chess.ino", name, out);
+}
+
+// La escalera de intentos de chess.ino (kbdWin/kbdAny) es la que decide que
+// distribucion se teclea en cada intento. Se valida aqui, con las tablas reales:
+// cada entrada tiene que ser tecleable CON SU layout y caber en los pasos.
+// kbd_plan_build es lo que decide que distribucion se teclea en cada intento.
+// Se prueba aqui en vez de en el sketch: la rotacion relativa a KBD_LAYOUT y la
+// eliminacion de duplicados al fijar una son logica pura.
+static void checkPlanBuild() {
+  static const char *cmdA = "AA";
+  static const char *cmdB = "BB";
+  const KbdTry rows[] = {
+    {KBD_LAYOUT_LA, KBD_MODE_WIN_RUN, cmdA},
+    {KBD_LAYOUT_US, KBD_MODE_WIN_RUN, cmdA},
+    {KBD_LAYOUT_ES, KBD_MODE_WIN_RUN, cmdA},
+    {KBD_LAYOUT_LA, KBD_MODE_WIN_RUN, cmdB},
+    {KBD_LAYOUT_LA, KBD_MODE_LINUX_TERM, cmdA},
+  };
+  KbdTry plan[8];
+
+  uint8_t n = kbd_plan_build(plan, 8, rows, 5, KBD_LAYOUT_LA, KBD_LAYOUT_COUNT);
+  check("plan auto: 5 intentos", n == 5);
+  check("auto la: primero la", plan[0].layout == KBD_LAYOUT_LA);
+  check("auto la: segundo us", plan[1].layout == KBD_LAYOUT_US);
+  check("auto la: tercero es", plan[2].layout == KBD_LAYOUT_ES);
+  check("auto la: cuarto vuelve a la", plan[3].layout == KBD_LAYOUT_LA);
+  check("auto la: quinto vuelve a la tambien", plan[4].layout == KBD_LAYOUT_LA);
+  uint8_t vistos = 0;
+  for (uint8_t i = 0; i < n; i++) vistos |= (uint8_t)(1u << plan[i].layout);
+  check("auto cubre las 3 distribuciones", vistos == 0x07);
+
+  n = kbd_plan_build(plan, 8, rows, 5, KBD_LAYOUT_US, KBD_LAYOUT_COUNT);
+  check("auto us: primero us", plan[0].layout == KBD_LAYOUT_US);
+  check("auto us: segundo la", plan[1].layout == KBD_LAYOUT_LA);
+  check("auto us: tercero es", plan[2].layout == KBD_LAYOUT_ES);
+  n = kbd_plan_build(plan, 8, rows, 5, KBD_LAYOUT_ES, KBD_LAYOUT_COUNT);
+  check("auto es: primero es", plan[0].layout == KBD_LAYOUT_ES);
+  check("auto es: segundo us", plan[1].layout == KBD_LAYOUT_US);
+  check("auto es: tercero la", plan[2].layout == KBD_LAYOUT_LA);
+
+  // Fijada una distribucion, las filas que solo se distinguian por el layout son
+  // repetidas y hay que descartarlas: si no, se pierde medio minuto repitiendo lo
+  // mismo en lugar de pasar al barrido de letras y a la otra via.
+  n = kbd_plan_build(plan, 8, rows, 5, KBD_LAYOUT_LA, KBD_LAYOUT_ES);
+  check("fijar es colapsa duplicados", n == 3);
+  check("fijar es: todo es", plan[0].layout == KBD_LAYOUT_ES &&
+                             plan[1].layout == KBD_LAYOUT_ES &&
+                             plan[2].layout == KBD_LAYOUT_ES);
+  check("fijar es conserva win+run", plan[0].mode == KBD_MODE_WIN_RUN && plan[0].text == cmdA);
+  check("fijar es conserva el barrido", plan[1].mode == KBD_MODE_WIN_RUN && plan[1].text == cmdB);
+  check("fijar es conserva linux", plan[2].mode == KBD_MODE_LINUX_TERM);
+
+  // outMax se respeta.
+  n = kbd_plan_build(plan, 2, rows, 5, KBD_LAYOUT_LA, KBD_LAYOUT_COUNT);
+  check("outMax respetado", n == 2);
+}
+
+static void checkFirmwareLadder() {
+  FILE *f = std::fopen("../chess/chess.ino", "rb");
+  if (!f) {
+    std::printf("FAIL no se abre ../chess/chess.ino\n");
+    fails++;
+    return;
+  }
+  std::string text;
+  char buf[4096];
+  size_t n;
+  while ((n = std::fread(buf, 1, sizeof(buf), f)) > 0) text.append(buf, n);
+  std::fclose(f);
+
+  struct Row { uint8_t layout; uint8_t mode; char text[40]; };
+  Row rows[16];
+  uint8_t rowsN = 0;
+  size_t at = 0;
+  while ((at = text.find("{KBD_LAYOUT_", at)) != std::string::npos && rowsN < 16) {
+    size_t end = text.find('}', at);
+    if (end == std::string::npos) break;
+    std::string row = text.substr(at + 1, end - at - 1);
+    // separar por comas (el texto del comando es el ultimo campo)
+    size_t c1 = row.find(',');
+    size_t c2 = row.find(',', c1 + 1);
+    if (c1 == std::string::npos || c2 == std::string::npos) { at = end; continue; }
+    std::string lay = row.substr(0, c1);
+    std::string mod = row.substr(c1 + 1, c2 - c1 - 1);
+    std::string nam = row.substr(c2 + 1);
+    auto trim = [](std::string &v) {
+      size_t a = v.find_first_not_of(" \t\r\n");
+      size_t b = v.find_last_not_of(" \t\r\n");
+      v = (a == std::string::npos) ? std::string() : v.substr(a, b - a + 1);
+    };
+    trim(lay); trim(mod); trim(nam);
+    if (lay.find("KBD_LAYOUT_LA") != std::string::npos) rows[rowsN].layout = KBD_LAYOUT_LA;
+    else if (lay.find("KBD_LAYOUT_ES") != std::string::npos) rows[rowsN].layout = KBD_LAYOUT_ES;
+    else if (lay.find("KBD_LAYOUT_US") != std::string::npos) rows[rowsN].layout = KBD_LAYOUT_US;
+    else { at = end; continue; }
+    if (mod.find("KBD_MODE_WIN_RUN") != std::string::npos) rows[rowsN].mode = KBD_MODE_WIN_RUN;
+    else if (mod.find("KBD_MODE_LINUX_TERM") != std::string::npos) rows[rowsN].mode = KBD_MODE_LINUX_TERM;
+    else if (mod.find("KBD_MODE_LINUX_RUN") != std::string::npos) rows[rowsN].mode = KBD_MODE_LINUX_RUN;
+    else { at = end; continue; }
+    std::strncpy(rows[rowsN].text, nam.c_str(), sizeof(rows[rowsN].text) - 1);
+    rows[rowsN].text[sizeof(rows[rowsN].text) - 1] = 0;
+    rowsN++;
+    at = end;
+  }
+  char label[128];
+  std::snprintf(label, sizeof(label), "la escalera tiene intentos (%u)", rowsN);
+  check(label, rowsN >= 4);
+
+  uint8_t winLayouts = 0;
+  for (uint8_t i = 0; i < rowsN; i++) {
+    std::string cmd;
+    if (!resolveText(rows[i].text, &cmd)) {
+      std::printf("FAIL %s no se resuelve (fila %u)\n", rows[i].text, i);
+      fails++;
+      continue;
+    }
+    std::snprintf(label, sizeof(label), "fila %u: %s con %s es tecleable", i, rows[i].text,
+                  rows[i].layout == KBD_LAYOUT_US ? "us" : (rows[i].layout == KBD_LAYOUT_ES ? "es" : "la"));
+    check(label, kbd_can_type(rows[i].layout, cmd.c_str()));
+    std::snprintf(label, sizeof(label), "fila %u: cabe en los pasos", i);
+    check(label, countSteps(rows[i].layout, rows[i].mode, cmd.c_str()) <= KBD_SEQ_MAX_STEPS);
+    if (rows[i].mode == KBD_MODE_WIN_RUN) winLayouts |= (uint8_t)(1u << rows[i].layout);
+  }
+  // La gracia del asunto: en Windows se prueban las tres distribuciones sin
+  // reflashear. Si alguien recorta la escalera y deja una fuera, esto avisa.
+  check("la escalera cubre los 3 layouts en Win+R", winLayouts == 0x07);
+}
+
 static void checkFirmwareCommands() {
   static const char *inWindows[] = {"KBD_OPEN_URL", "KBD_OPEN_ALL"};
   static const char *inLinux[] = {"KBD_LINUX_CMD"};
@@ -203,6 +340,8 @@ int main() {
   check("caracter no tecleable se detecta", !kbd_can_type(KBD_LAYOUT_US, "\x01"));
 
   checkFirmwareCommands();
+  checkPlanBuild();
+  checkFirmwareLadder();
 
   if (fails) {
     std::printf("KBD: %d fallos\n", fails);

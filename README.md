@@ -125,16 +125,19 @@ puerto no tiene permiso, el lanzador pide una vez la contraseña con polkit para
 habilitar `/dev/ttyACM0`. La unidad trae `LEEME.TXT`. Hace falta una sesión de
 escritorio iniciada (no sirve la pantalla de bloqueo).
 
-El tecleado depende del **layout físico del teclado del PC**: el firmware sale
-compilado para teclado latinoamericano (`KBD_LAYOUT=la`, el de este proyecto). En
-un PC con otro layout las teclas salen como basura y no se abre nada, asi que
-para prestar la placa hay que flashear la version adecuada:
+El tecleado depende del **layout físico del teclado del PC**, pero ya no hay que
+flashear uno por PC: el firmware lleva las tres tablas compiladas y **prueba la,
+US y ES una detras de otra** hasta que el servidor confirma por serie. Cada
+intento fallido son ~3 s de teclas raras en pantalla y se corta solo.
 
 ```bash
-make chess-upload-native KBD_LAYOUT=us    # teclado US (lo mas habitual)
-make chess-upload-native KBD_LAYOUT=es    # espanol ISO
+make chess-upload-native KBD_LAYOUT=us    # opcional: que US sea la primera
 make chess-upload-native KBD_DISABLE=1    # sin tecleado automatico
 ```
+
+Y sin recompilar, desde el monitor serie: `kbd layout us` fija una distribucion
+(evita los intentos fallidos), `kbd auto` vuelve a la autodeteccion, `kbd retry`
+relanza ahora mismo y `kbd info` dice que se esta probando.
 
 Si aun asi no se abre, en Windows queda el registro `%TEMP%\ajedrez-due.log`
 (que puerto COM abrio y por que fallo) y la via manual: abrir la unidad y

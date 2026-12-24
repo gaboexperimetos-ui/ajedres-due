@@ -1,4 +1,5 @@
 #include "kbd_core.h"
+#include <string.h>
 
 // Logica pura del tecleado HID. Las tablas se expresan como triples
 // {caracter, usage, modificadores}: no hay posiciones que se puedan
@@ -247,4 +248,45 @@ bool kbd_seq_next(KbdSeq *s, KbdStep *out) {
     default:
       return false;
   }
+}
+
+uint8_t kbd_plan_build(KbdTry *out, uint8_t outMax, const KbdTry *rows, uint8_t rowsN,
+                       uint8_t layoutPref, uint8_t pinLayout) {
+  if (layoutPref >= KBD_LAYOUT_COUNT) layoutPref = KBD_LAYOUT_LA;
+
+  // Orden de adivinanza: la distribucion con la que se compilo el binario
+  // primero, despues US (la mas habitual al prestar la placa) y por ultimo la
+  // que quede.
+  uint8_t order[3];
+  order[0] = layoutPref;
+  uint8_t siguiente = (layoutPref == KBD_LAYOUT_US) ? KBD_LAYOUT_LA : KBD_LAYOUT_US;
+  order[1] = siguiente;
+  order[2] = (uint8_t)(KBD_LAYOUT_LA + KBD_LAYOUT_ES + KBD_LAYOUT_US - layoutPref - siguiente);
+
+  // Las filas de la escalera estan etiquetadas con una distribucion de lectura;
+  // lo que importa es el ORDEN en que aparecen, no cual: la primera fila probada
+  // recibe order[0], la siguiente distribucion distinta order[1], etc. Con el
+  // enum (LA=0, ES=1, US=2) usar el valor como indice barajaba los intentos.
+  uint8_t mapA[3] = {0xFF, 0xFF, 0xFF};
+  uint8_t usadas = 0;
+  uint8_t made = 0;
+  for (uint8_t i = 0; i < rowsN && made < outMax; i++) {
+    KbdTry t = rows[i];
+    uint8_t tag = t.layout;
+    if (tag >= KBD_LAYOUT_COUNT) tag = KBD_LAYOUT_LA;
+    if (pinLayout < KBD_LAYOUT_COUNT) {
+      t.layout = pinLayout;
+    } else {
+      if (mapA[tag] == 0xFF) mapA[tag] = order[usadas < 3 ? usadas++ : 0];
+      t.layout = mapA[tag];
+    }
+    bool dup = false;
+    for (uint8_t j = 0; j < made && !dup; j++) {
+      if (out[j].layout == t.layout && out[j].mode == t.mode &&
+          ((out[j].text == t.text) || (out[j].text && t.text && !strcmp(out[j].text, t.text))))
+        dup = true;
+    }
+    if (!dup) out[made++] = t;
+  }
+  return made;
 }

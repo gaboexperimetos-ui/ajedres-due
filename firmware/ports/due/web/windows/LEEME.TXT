@@ -20,12 +20,15 @@ WINDOWS
     - Comprueba que la placa esta por el USB nativo (aparece la unidad AJEDREZ).
     - pulsa "Conectar Due (USB)" y elige el puerto COM de la Due.
 
-  El tablero teclea Win+R y un comando al conectar la placa. Eso necesita una
-  sesion iniciada (no funciona en la pantalla de bloqueo) y que el teclado de
-  la Due coincida con el del PC. El firmware se compila para teclado latino-
-  americano; para otro layout hay que flashear con -DKBD_LAYOUT=us o
-  -DKBD_LAYOUT=es (ver el README). Mientras no se arregle, ABRIR.CMD funciona
-  siempre: es la via manual.
+  El tablero teclea Win+R y un comando al conectar la placa. Necesita una
+  sesion iniciada (no funciona en la pantalla de bloqueo).
+  No importa que teclado tenga este PC: la Due prueba el comando con las tres
+  distribuciones (latino, US y Espana) una detras de otra hasta que el servidor
+  responde, asi que no hay que compilar nada para cada PC. Si se ve teclear
+  letras raras, es un intento con la distribucion equivocada: acaba solo en
+  unos segundos.
+  Aun asi ABRIR.CMD funciona siempre: es la via manual, y da exactamente igual
+  que se lance desde aqui o desde el cuadro Ejecutar.
 
 LINUX
   Abre una terminal y ejecuta:

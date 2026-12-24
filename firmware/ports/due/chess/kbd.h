@@ -26,7 +26,10 @@ public:
 
   // Lanza la secuencia: combinacion para abrir el dialogo, teclear text y
   // Enter. No bloquea: hay que llamar a poll() desde loop().
-  void start(uint8_t mode, const char *text);
+  // `layout` es la distribucion fisica que se usa para traducir el texto a
+  // teclas; las tres tablas estan compiladas, asi que se puede cambiar en cada
+  // intento y autodetectar el teclado del PC sin reflashear.
+  void start(uint8_t mode, const char *text, uint8_t layout = KBD_LAYOUT);
   void poll();
   void cancel();
   bool runActive() const { return active_; }

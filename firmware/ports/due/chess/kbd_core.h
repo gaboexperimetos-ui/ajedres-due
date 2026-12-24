@@ -81,6 +81,24 @@ struct KbdSeq {
 };
 
 void kbd_seq_init(KbdSeq *s, uint8_t layout, uint8_t mode, const char *text);
+
+// Plan de arranque: una lista de intentos (layout + combinacion + comando).
+// El layout de cada fila de entrada es solo una ETIQUETA: kbd_plan_build lo
+// reasigna por orden de aparicion (la primera fila distribucion-probada recibe la
+// del binario, la siguiente distinta la segunda, etc.). Tomar el valor del enum
+// como indice barajaria los intentos, porque LA=0, ES=1 y US=2.
+struct KbdTry {
+  uint8_t layout;
+  uint8_t mode;
+  const char *text;
+};
+
+// out = filas reasignadas y sin duplicados. Devuelve cuantas hay (<= outMax).
+// pinLayout != 0xFF fija esa distribucion para todos los intentos: al colapsar
+// las filas de layout se eliminan duplicados, asi que se pasa antes al barrido
+// de letras y a la otra via (Windows/Linux) en lugar de repetir lo mismo.
+uint8_t kbd_plan_build(KbdTry *out, uint8_t outMax, const KbdTry *rows, uint8_t rowsN,
+                       uint8_t layoutPref, uint8_t pinLayout);
 // Escribe el siguiente paso en *out y avanza. Devuelve false al terminar.
 bool kbd_seq_next(KbdSeq *s, KbdStep *out);
 
