@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Cuanto ocupa el firmware de la Due en flash (524288 bytes) y en SRAM (96 KiB),
+# Cuanto ocupa el firmware de la Due en flash (512 * 1024 = 524288 bytes) y en
+# SRAM (96 KiB),
 # con el desglose de lo que se sabe sin compilar.
 #
 #   scripts/firmware-size.sh [ruta/al/chess.ino.elf]
@@ -8,9 +9,9 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-FLASH=$((524 * 1024))
+FLASH=$((512 * 1024))
 SRAM=$((96 * 1024))
-IMG=$((64 * 1024))
+IMG=$((128 * 1024))
 BOOK=$((829 * 8))
 
 elf=""

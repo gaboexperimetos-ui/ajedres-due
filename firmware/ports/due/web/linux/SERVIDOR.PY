@@ -64,7 +64,42 @@ def open_port(name):
     return fd
 
 
+# Que primera palabra tiene cada respuesta legitima del firmware. Sin esto, la
+# primera linea que llega se toma por la respuesta: como la Due imprime lineas que
+# no contestan a nada ("DBG kbd ..." al lanzar el tablero) y un "go 5" lento puede
+# dejar caducada la cola de la peticion anterior, el puente veia "pos ..." cuando
+# habia pedido "pong" y descartaba el puerto (en Windows eso es quedarse sin
+# tablero, porque Try-Port decide ahi si ese COM es la Due).
+REPLY_WORDS = {
+    "ping": ("pong",),
+    "new": ("pos",),
+    "fen": ("pos",),
+    "legal": ("moves",),
+    "move": ("ok", "err"),
+    "go": ("best", "err"),
+}
+ALL_WORDS = ("pong", "pos", "moves", "best", "ok", "err")
+
+
+def expected_for(text):
+    head = (text or "").strip().split(" ", 1)[0]
+    return REPLY_WORDS.get(head, ALL_WORDS)
+
+
+def pick_reply(lines, expected):
+    """Primera linea de la lista que puede ser respuesta del comando."""
+    for line in lines:
+        line = (line or "").strip()
+        if not line:
+            continue
+        if line.split(" ", 1)[0] in expected:
+            return line
+    return None
+
+
 def port_cmd(fd, text, wait):
+    """Envia un comando a la Due y devuelve SU respuesta, o None."""
+    expected = expected_for(text)
     try:
         while select.select([fd], [], [], 0)[0]:
             if not os.read(fd, 4096):
@@ -76,20 +111,31 @@ def port_cmd(fd, text, wait):
     except Exception:
         return None
     end = time.time() + wait
-    out = b""
+    buf = b""
+    lines = []
     while time.time() < end:
         r, _, _ = select.select([fd], [], [], 0.05)
-        if r:
-            try:
-                c = os.read(fd, 4096)
-            except Exception:
-                c = b""
-            if c:
-                out += c
-                if b"\n" in out:
-                    break
-    line = out.decode(errors="replace").strip()
-    return line or None
+        if not r:
+            got = pick_reply(lines, expected)
+            if got:
+                return got
+            continue
+        try:
+            c = os.read(fd, 4096)
+        except Exception:
+            c = b""
+        if not c:
+            continue
+        buf += c
+        while b"\n" in buf:
+            raw, buf = buf.split(b"\n", 1)
+            lines.append(raw.decode(errors="replace"))
+            got = pick_reply(lines, expected)
+            if got:
+                return got
+    if buf:
+        lines.append(buf.decode(errors="replace"))
+    return pick_reply(lines, expected)
 
 
 def fix_permissions(paths):

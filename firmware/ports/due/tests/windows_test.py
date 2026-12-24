@@ -51,6 +51,15 @@ def check_server_files(names):
     for path in ("/api/connect", "/api/cmd"):
         check(f"ruta {path}", path in text)
     check("perfil de navegador propio", "user-data-dir" in text)
+    # El puente no puede fiarse de la primera linea que llega por el COM: la Due
+    # imprime DBG kbd ... y puede quedar cola de un "go" caducado.
+    check("el puente filtra la respuesta por comando",
+          "function Read-Reply" in text and "Get-Expected" in text,
+          "si se lee una sola linea, 'DBG kbd' o un 'pos' caducado rompen el ping")
+    check("Try-Port usa el filtro", "Read-Reply $sp @('pong') 2500" in text)
+    check("Serial-Command usa el filtro", "Read-Reply $script:serial" in text)
+    check("Try-Port no confia en ReadLine del serie",
+          "$sp.ReadLine()" not in text)
     check("sin comillas manuales en los argumentos del navegador",
           '--user-data-dir=`"' not in text,
           "Start-Process ya entrecomilla; anadir comillas rompe rutas con espacios")

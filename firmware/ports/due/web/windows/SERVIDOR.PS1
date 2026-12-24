@@ -166,6 +166,49 @@ function Find-AllComPorts {
   return $ports
 }
 
+# Que primera palabra tiene cada respuesta legitima del firmware. La Due manda
+# lineas que no contestan a nada ("DBG kbd ..." al lanzar el tablero) y un "go"
+# lento puede dejar caducada la cola de la peticion anterior: si se toma la
+# primera linea que llega, el puente ve "pos ..." cuando pidio "pong" y descarta
+# el puerto, que en Windows es quedarse sin tablero abierto.
+function Get-Expected([string]$cmd) {
+  $head = ($cmd.Trim() -split '\s+')[0]
+  switch -Regex ($head) {
+    '^ping$'  { return @('pong') }
+    '^new$'   { return @('pos') }
+    '^fen$'   { return @('pos') }
+    '^legal$' { return @('moves') }
+    '^move$'  { return @('ok', 'err') }
+    '^go$'    { return @('best', 'err') }
+    default   { return @('pong', 'pos', 'moves', 'best', 'ok', 'err') }
+  }
+}
+
+function Read-Reply($sp, [string[]]$expect, [int]$ms) {
+  $end = (Get-Date).AddMilliseconds($ms)
+  $acum = ''
+  $lineas = New-Object System.Collections.Generic.List[string]
+  while ((Get-Date) -lt $end) {
+    try { $acum += $sp.ReadExisting() } catch { return $null }
+    while ($acum.Contains("`n")) {
+      $i = $acum.IndexOf("`n")
+      $lineas.Add($acum.Substring(0, $i).Trim())
+      $acum = $acum.Substring($i + 1)
+    }
+    foreach ($l in $lineas) {
+      if (-not $l) { continue }
+      $head = ($l -split '\s+')[0]
+      if ($expect -contains $head) { return $l }
+    }
+    Start-Sleep -Milliseconds 20
+  }
+  if ($acum.Trim()) {
+    $l = $acum.Trim()
+    if ($expect -contains (($l -split '\s+')[0])) { return $l }
+  }
+  return $null
+}
+
 function Try-Port([string]$com) {
   $sp = $null
   try {
@@ -184,10 +227,8 @@ function Try-Port([string]$com) {
     $sp.Open()
     $sp.DiscardInBuffer()
     $sp.WriteLine('ping')
-    $line = $sp.ReadLine()
-    if ($line -and $line.Trim() -eq 'pong') {
+    if (Read-Reply $sp @('pong') 2500) {
       $sp.ReadTimeout = 20000
-      $sp.DiscardInBuffer()
       return $sp
     }
     try { $sp.Close() } catch { }
@@ -226,9 +267,9 @@ function Serial-Command([string]$cmd) {
   try {
     $script:serial.DiscardInBuffer()
     $script:serial.WriteLine($cmd)
-    $line = $script:serial.ReadLine()
-    if ($null -eq $line) { return $null }
-    return $line.Trim()
+    $esperada = Get-Expected $cmd
+    # go 5 busca hasta 12 s; 20 s de margen para la respuesta.
+    return Read-Reply $script:serial $esperada 20000
   } catch {
     Write-Log "serial perdido: $($_.Exception.Message)"
     Close-Serial

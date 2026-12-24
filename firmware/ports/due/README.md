@@ -47,18 +47,24 @@ monitor (`+`, `-`, `0`, `?`).
 Motor propio sin librerias: reglas completas (enroque, al paso, promocion),
 alfa-beta con quiescencia, tablas de piezas e iterative deepening. La Due
 solo es el motor: no imprime el tablero por serie, recibe comandos por USB
-nativo (`SerialUSB`) y responde. Unos 115 KB de flash (22 % de 512 KB) y
+nativo (`SerialUSB`) y responde. Unos 185 KB de flash (35 % de 512 KB) y
 51 KB de RAM (52 % de la SRAM: tabla de transposicion de 2048 entradas con claves
-Zobrist aprovecha el espacio libre). Del gasto de flash, 64 KB son literalmente la
+Zobrist aprovecha el espacio libre). Del gasto de flash, 128 KB son literalmente la
 unidad `AJEDREZ` (`chess/msc_image.h` incrusta la imagen FAT12 entera) y 6,6 KB el
 libro de aperturas: el nucleo, el USB y el motor suman unos 44 KB. Se mide con
 `make size`.
+
+> La unidad `AJEDREZ` son archivos literales de `web/` metidos dentro del
+> firmware. Si tocas `SERVIDOR.PS1`, `ABRIR.CMD` o `app.js` hay que regenerar la
+> imagen y **volver a flashear**: `make fat && make chess-upload-native`.
+> `mkfat.py` se niega a escribir una imagen que no cabe, asi que un `make fat` que
+> pasa es que el disco esta sincronizado y tiene hueco.
 
 El USB nativo es un dispositivo compuesto con tres funciones:
 
 - **CDC** (`SerialUSB`): el protocolo de ajedrez.
 - **HID**: teclado para abrir el tablero automaticamente (abajo).
-- **MSC de solo lectura**: unidad FAT12 de 64 KB etiquetada `AJEDREZ` con
+- **MSC de solo lectura**: unidad FAT12 de 128 KB etiquetada `AJEDREZ` con
   `INDEX.HTM`, `APP.JS`, `STYLE.CSS`, `ICON.SVG`, `ABRIR.CMD`,
   `SERVIDOR.PS1`, `PARAR.CMD`, `ABRIR.SH`, `SERVIDOR.PY` y `LEEME.TXT`. La imagen se
   genera en `chess/msc_image.h` con `tools/mkfat.py` al compilar; no se
