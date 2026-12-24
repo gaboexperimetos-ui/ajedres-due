@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+"""Comprueba los lanzadores de Windows de la unidad AJEDREZ.
+
+No hace falta un PC con Windows: se verifica lo que rompe la plataforma, que
+es lo que hacia que la placa solo funcionara en el Linux del proyecto.
+"""
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+import mkfat  # noqa: E402
+
+WINDOWS_DIR = ROOT / "web" / "windows"
+CHESS = ROOT / "chess"
+
+fails = []
+
+
+def check(name, ok, detail=""):
+    if not ok:
+        fails.append(f"{name}{': ' + detail if detail else ''}")
+
+
+def read_text(path):
+    return path.read_bytes().decode("utf-8", "replace")
+
+
+def check_windows_files(names):
+    """CRLF, ASCII y fin de linea unificado en lo que ejecuta Windows."""
+    for name in mkfat.WINDOWS_STRICT:
+        path = WINDOWS_DIR / name
+        check(f"{name} existe", path.is_file(), str(path))
+        if not path.is_file():
+            continue
+        data = path.read_bytes()
+        check(f"{name} es ASCII", all(b < 128 for b in data),
+              "PowerShell lee los .ps1 sin BOM con la pagina ANSI del sistema")
+        check(f"{name} usa CRLF", b"\r\n" in data and data.count(b"\n") == data.count(b"\r\n"))
+        check(f"{name} esta en la unidad", name in names, "mkfat.py no lo incluye")
+
+
+def check_server_files(names):
+    """Todo lo que SERVIDOR.PS1 dice que sirve tiene que estar en la imagen."""
+    text = read_text(WINDOWS_DIR / "SERVIDOR.PS1")
+    served = re.findall(r"=\s@\('([A-Z0-9.]+)',", text)
+    check("SERVIDOR.PS1 sirve algo", len(served) >= 4, str(served))
+    for target in served:
+        check(f"SURVE {target}", target in names, "no esta en la unidad FAT12")
+    for path in ("/api/connect", "/api/cmd"):
+        check(f"ruta {path}", path in text)
+    check("perfil de navegador propio", "user-data-dir" in text)
+    check("sin comillas manuales en los argumentos del navegador",
+          '--user-data-dir=`"' not in text,
+          "Start-Process ya entrecomilla; anadir comillas rompe rutas con espacios")
+    # Sonda cruda en vez de Invoke-WebRequest (depende del motor de IE y del
+    # proxy del sistema: tarda segundos o falla sin internet).
+    live = "\n".join(l for l in text.splitlines() if not l.strip().startswith("#"))
+    check("sonda con TCP crudo", "System.Net.Sockets.TcpClient" in text and
+          "Invoke-WebRequest" not in live,
+          "Invoke-WebRequest depende del motor de IE y del proxy del sistema")
+    check("cierra el servidor por inactividad", "TotalMinutes" in text)
+    check("no abre otros puertos serie primero", "Find-AllComPorts" in text and
+          "VID_2341&PID_003E" in text)
+
+
+def check_launcher():
+    """ABRIR.CMD tiene que invocar PowerShell con una ruta absoluta y sin fiarse del PATH."""
+    text = read_text(WINDOWS_DIR / "ABRIR.CMD")
+    check("ABRIR.CMD llama a SERVIDOR.PS1", "SERVIDOR.PS1" in text)
+    check("ABRIR.CMD usa la ruta de sistema de PowerShell",
+          "WindowsPowerShell" in text and "%~dp0" in text)
+    check("ABRIR.CMD no abre ventana de consola", re.search(r"start .*\"Ajedrez Due\" /min", text) is not None)
+    check("ABRIR.CMD avisa si falta el servidor", "if not exist" in text and "pause" in text)
+
+
+def check_command_whitelist_parity():
+    """La lista blanca de Windows y la de Linux deben aceptar lo mismo."""
+    ps = read_text(WINDOWS_DIR / "SERVIDOR.PS1")
+    m = re.search(r"\$cmdPattern = '(.*)'", ps)
+    check("SERVIDOR.PS1 tiene lista blanca", m is not None)
+    if not m:
+        return
+    pattern = m.group(1)
+    # PowerShell ancla con ^..\Z; se compara el patron desnudo con el de Python.
+    py = read_text(ROOT / "web" / "linux" / "SERVIDOR.PY")
+    py_block = py[py.index("CMD_RE = re.compile("):]
+    py_body = "".join(re.findall(r'r"([^"]*)"', py_block.split(")\n")[0] + ")"))
+    ps_core = pattern.strip("^$").rstrip("\\Z")
+    for cmd in [
+        "ping", "new", "go 1", "go 5", "legal e2", "move e2e4", "move e7e8q",
+        "fen rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+    ]:
+        check(f"windows acepta {cmd}", re.fullmatch(ps_core, cmd) is not None)
+        check(f"linux acepta {cmd}", re.fullmatch(py_body, cmd) is not None)
+    for cmd in ["", "kbd off", "go 6", "move e2e4x", "go 1\n", "ping\n", "new; rm -rf /"]:
+        check(f"windows rechaza {cmd!r}", re.fullmatch(ps_core, cmd) is None)
+        check(f"linux rechaza {cmd!r}", re.fullmatch(py_body, cmd) is None)
+
+
+def check_firmware_matches_disk():
+    """Lo que la Due teclea tiene que existir en la unidad y ser coherente."""
+    ino = read_text(CHESS / "chess.ino")
+    m = re.search(r'#define KBD_OPEN_URL "(.*)"', ino)
+    check("chess.ino define el comando de Windows", m is not None)
+    if m:
+        win = m.group(1).encode().decode("unicode_escape")
+        check("busca la letra de unidad en ABRIR.CMD", "ABRIR.CMD" in win,
+              "el nombre del lanzador debe coincidir con el de la imagen FAT12")
+        check("ABRIR.CMD esta en la unidad", "ABRIR.CMD" in dict(mkfat.collect_files()))
+        check("el comando no usa @ (tecla inestable)", "@" not in win)
+        check("el comando no usa digitos", not any(c.isdigit() for c in win),
+              "en el layout espanol los digitos llevan Shift")
+        check("el comando cabe en el presupuesto de pasos", len(win) * 2 + 8 <= 256)
+    lm = re.search(r'#define KBD_LINUX_CMD "(.*)"', ino)
+    check("chess.ino define el comando de Linux", lm is not None)
+    if lm:
+        lin = lm.group(1).encode().decode("unicode_escape")
+        check("Linux usa $USER en lugar de *", "$USER" in lin and "*" not in lin,
+              "el asterisco cambia de tecla segun la distribucion")
+        check("ABRIR.SH esta en la unidad", "ABRIR.SH" in dict(mkfat.collect_files()))
+        check("ABRIR.SH busca en /run/media y /media", "run/media" in lin and "/media/$USER" in lin)
+
+    # Geometria SCSI coherente con el BPB de la imagen.
+    core = read_text(CHESS / "msc_core.cpp")
+    bpb = struct_bpb()
+    geo = re.search(r"put_mode_pages\(scratch \+ 12[^)]*?(\d+),\s*(\d+),", core, re.S)
+    check("MODE SENSE usa la geometria del BPB", geo is not None)
+    if geo:
+        heads, sectors = int(geo.group(1)), int(geo.group(2))
+        check("cabezales coincidentes", heads == bpb["heads"], f"{heads} vs {bpb['heads']}")
+        check("sectores por pista coincidentes", sectors == bpb["sectors"],
+              f"{sectors} vs {bpb['sectors']}")
+    check("REPORT LUNS anuncia una LUN", re.search(r"put_be32\(scratch \+ 4, 1\)", core) is not None)
+    check("el CSW se manda tras la fase de datos", "msc_make_csw" in read_text(CHESS / "msc.cpp"))
+    transport = read_text(CHESS / "msc.cpp")
+    check("la fase de datos cierra con ZLP", "plan.zlp" in transport and "msc_plan_in" in transport,
+          "sin paquete de tamano cero Windows no da por terminada la lectura")
+    check("el envio bulk tiene limite de espera", "MSC_SEND_TIMEOUT_MS" in transport)
+
+
+def struct_bpb():
+    image = mkfat.build_fat12(mkfat.collect_files())
+    import struct
+    boot = image[: mkfat.SECTOR]
+    _, _, _, _, _, _, _, _, sectors, heads = struct.unpack_from("<HBHBHHBHHH", boot, 11)
+    return {"sectors": sectors, "heads": heads}
+
+
+def main():
+    names = dict(mkfat.collect_files()).keys()
+    check_windows_files(names)
+    check_server_files(names)
+    check_launcher()
+    check_command_whitelist_parity()
+    check_firmware_matches_disk()
+    if fails:
+        for f in fails:
+            print("FALLO", f)
+        print(f"Windows: {len(fails)} problemas")
+        return 1
+    print("Windows OK")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
