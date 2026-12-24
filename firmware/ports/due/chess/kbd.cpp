@@ -57,10 +57,10 @@ void DueKbd::releaseAll() {
   HID().SendReport(1, idle, 8);
 }
 
-void DueKbd::start(uint8_t mode, const char *text) {
+void DueKbd::start(uint8_t mode, const char *text, uint8_t layout) {
   begin(); // por si el arranque dinamico no llego a correr
   if (active_) return;
-  kbd_seq_init(&seq_, KBD_LAYOUT, mode, text);
+  kbd_seq_init(&seq_, layout, mode, text);
   haveStep_ = false;
   active_ = true;
   startAt_ = millis();

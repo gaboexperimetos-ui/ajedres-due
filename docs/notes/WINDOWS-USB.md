@@ -75,6 +75,14 @@ Linux del proyecto funcionaba. Debajo, lo comprobado contra el core
 - **Medicion.** `SERVIDOR.PS1` apunta en el log cuanto tardo en servir y cuando llego
   la primera peticion; `make size` desglosa la flash (de ~22 %, 12,2 puntos son la
   imagen FAT12 incrustada).
+- **El layout dejo de ser una decision de compilacion.** `kbd_core` tiene las tres
+  tablas compiladas y `kbd_plan_build()` reasigna las filas de la escalera por orden
+  de aparicion (la del binario primero, luego US, luego la que quede), asi que un PC
+  con teclado US ya no necesita un flasheo distinto: se prueba en caliente. Fijar una
+  distribucion (`kbd layout us`) reduce el plan a los intentos realmente distintos en
+  lugar de repetir el mismo tres veces. En la primera version de este cambio el orden
+  salia barajado porque se usaba el valor del enum (LA=0, ES=1, **US=2**) como indice
+  de intento.
 - `tests/windows_test.py`: paridad PS1 <-> PY <-> firmware <-> FAT12 (lista
   blanca, lanzadores, archivos servidos existentes, geometria SCSI vs BPB, ZLP).
 - `make check` tipa el sketch y el teclado con las tres distribuciones

@@ -83,10 +83,10 @@ SAM-BA). El firmware resultante es el mismo y **las tres funciones USB (CDC +
 HID + MSC) solo aparecen conectando el conector Native**; por el Programming hay
 puerto serie pero ni unidad ni teclado.
 
-Variables del firmware (afectan al binario, no son de ejecucion):
-`KBD_LAYOUT=la|es|us` (distribucion fisica del teclado del PC destino, defecto
-`la`), `KBD_DEBUG=1` (trazas por serie) y `KBD_DISABLE=1` (sin tecleado
-automatico). Ejemplo: `make chess-upload KBD_LAYOUT=us`.
+Variables del firmware (afectan al binario): `KBD_LAYOUT=la|es|us` elige que
+distribucion se **prueba primero** (las otras dos van detras), `KBD_DEBUG=1` trae
+trazas por serie y `KBD_DISABLE=1` quita el tecleado. Ejemplo:
+`make chess-upload KBD_LAYOUT=us`. En tiempo de ejecucion, `kbd layout us`.
 
 En **Windows**, al conectar el USB nativo aparece la unidad `AJEDREZ` y la
 Due pulsa **Win+R**, escribe el comando que busca `ABRIR.CMD` en `D:`..`Z:`
@@ -149,10 +149,14 @@ veces si ningun comando confirma que el servidor abrio el puerto.
 
 La tabla de escaneo completa esta en `chess/kbd_core.cpp`, sin dependencias de
 Arduino y probada en `tests/kbd_test.cpp`: `la` (latinoamericano, defecto), `es`
-(Espana ISO) y `us`. Es la distribucion **fisica** del teclado del PC destino: si
-no coincide, el comando sale como basura y no se abre nada, aunque la unidad y el
-tablero seguiran funcionando. Antes de teclear, `kbd_can_type()` descarta las
-secuencias con caracteres sin tecla en esa distribucion.
+(Espana ISO) y `us`. Las tres van compiladas en el binario y `kbd_plan_build()`
+decide el **orden de intento**: primero la con la que se compilo
+(`KBD_LAYOUT=us`), luego `us` (lo mas habitual al prestar) y por ultimo la que
+quede. Un PC con otro teclado ya no exige reflashear: se prueba solo, a costa de
+~3 s de teclas raras en pantalla cuando falla. Si se sabe cual es, `kbd layout us`
+lo fija y se salta la adivinanza (`kbd auto` la recupera, `kbd retry` relanza y
+`kbd info` dice que se esta probando). Antes de cada intento, `kbd_can_type()`
+descarta las secuencias con caracteres que no tienen tecla en esa distribucion.
 
 Los comandos se editan en `chess/chess.ino` (las comillas no se pasan bien por
 `-D`): Windows usa

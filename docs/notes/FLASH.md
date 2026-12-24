@@ -37,15 +37,22 @@ El firmware teclea el comando de arranque con las teclas físicas de **un**
 layout. Si no coincide con el teclado del PC destino, salen basura y no se abre
 nada (la unidad y el tablero sí funcionan).
 
-| PC destino | Comando |
+**Ya no hace falta saber qué teclado tiene el PC destino.** El binario lleva las
+tres tablas compiladas y prueba `la`, `US` y `ES` hasta que el servidor confirma
+por serie, así que un solo flasheo sirve para prestarlo. Al compilar solo se decide
+**cuál se intenta primero**:
+
+| Situación | Comando |
 |---|---|
-| el tuyo (latinoamericano) | `make chess-upload-native` (defecto, `KBD_LAYOUT=la`) |
-| teclado US (el más habitual al prestar) | `make chess-upload-native KBD_LAYOUT=us` |
-| teclado España ISO | `make chess-upload-native KBD_LAYOUT=es` |
+| defecto (`la` primero, luego `us`, luego `es`) | `make chess-upload-native` |
+| sabido que el PC es US (acierta al primer intento) | `make chess-upload-native KBD_LAYOUT=us` |
 | sin tecleado automático | `make chess-upload-native KBD_DISABLE=1` |
 | con trazas por serie | `make chess-upload-native KBD_DEBUG=1` |
 
-`make check` tipa los tres layouts, así que ninguno se rompe al cambiar.
+Y **sin reflashear**, desde `make monitor`: `kbd layout es` fija una distribución y
+se salta la adivinanza, `kbd auto` la recupera, `kbd retry` relanza al momento y
+`kbd info` dice qué se está probando y cuántos intentos distintos hay. `make check`
+tipa y prueba los tres layouts, así que ninguno se rompe.
 
 ## 3. Subir
 
@@ -114,8 +121,9 @@ caliente y se pierde al desconectar.
 3. Si sigue sin abrir: `%TEMP%\ajedrez-due.log` dice qué puerto COM abrió y por
    qué falló. Y en la consola serie de la Due, `kbd info` dice si el host se
    reconoció como Windows.
-4. Lo más frecuente de todo: **layout equivocado** → `make chess-upload-native
-   KBD_LAYOUT=us`.
+4. Lo que más fallaba, el **layout**, ahora se prueba solo (`la`, `us`, `es`).
+   Si aun así no abre, `kbd info` por serie dice en qué intento va la cosa y
+   `kbd layout us` lo fija sin reflashear.
 
 Detalle técnico de qué se corrigió para Windows: `WINDOWS-USB.md`.
 
