@@ -15,11 +15,69 @@ static uint32_t get_be32(const uint8_t *p) {
          ((uint32_t)p[2] << 8) | (uint32_t)p[3];
 }
 
+static void put_be16(uint8_t *p, uint16_t v) {
+  p[0] = (uint8_t)(v >> 8);
+  p[1] = (uint8_t)v;
+}
+
 static void put_be32(uint8_t *p, uint32_t v) {
   p[0] = (uint8_t)(v >> 24);
   p[1] = (uint8_t)(v >> 16);
   p[2] = (uint8_t)(v >> 8);
   p[3] = (uint8_t)v;
+}
+
+void msc_plan_in(uint32_t len, uint32_t mps, MscDataPhase *plan) {
+  if (!plan) return;
+  if (mps == 0) mps = MSC_MAX_PACKET;
+  plan->packets = 0;
+  plan->last_len = 0;
+  plan->zlp = false;
+  if (len == 0) return;
+  plan->packets = (len + mps - 1) / mps;
+  uint32_t rem = len % mps;
+  plan->last_len = rem ? rem : mps;
+  plan->zlp = (rem == 0); // sin paquete corto ni ZLP el host no cierra la fase
+}
+
+// Paginas de modo (0x01 recuperacion de errores, 0x03 formato, 0x04 disco
+// rigido). Geometria coherente con el BPB de la imagen FAT12.
+static uint32_t put_mode_pages(uint8_t *out, uint32_t max, uint8_t page, bool all,
+                               uint32_t heads, uint32_t sectors, uint32_t cylinders) {
+  uint32_t n = 0;
+  static const uint8_t p1[] = {
+    0x01, 0x0A, 0x08, 0x08, 0x40, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00
+  };
+  uint8_t p3[] = {
+    0x03, 0x16, 0x00, 0x00, (uint8_t)(heads >> 8), (uint8_t)heads,
+    (uint8_t)(sectors >> 8), (uint8_t)sectors, 0x02, 0x00,
+    0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+  };
+  uint8_t p4[] = {
+    0x04, 0x16, (uint8_t)(cylinders >> 8), (uint8_t)cylinders,
+    (uint8_t)(heads >> 8), (uint8_t)heads,
+    (uint8_t)(sectors >> 8), (uint8_t)sectors, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+  };
+  if (all || page == 0x01) {
+    if (n + sizeof(p1) > max) return n;
+    memcpy(out + n, p1, sizeof(p1));
+    n += (uint32_t)sizeof(p1);
+  }
+  if (all || page == 0x03) {
+    if (n + sizeof(p3) > max) return n;
+    memcpy(out + n, p3, sizeof(p3));
+    n += (uint32_t)sizeof(p3);
+  }
+  if (all || page == 0x04) {
+    if (n + sizeof(p4) > max) return n;
+    memcpy(out + n, p4, sizeof(p4));
+    n += (uint32_t)sizeof(p4);
+  }
+  return n;
 }
 
 static void fail(MscReply *reply, uint8_t *sense_key, uint8_t key) {
@@ -146,23 +204,53 @@ bool msc_scsi_command(const uint8_t *cbw, const uint8_t *image, uint32_t image_s
       }
       break;
 
-    case 0x1A: // MODE SENSE(6)
-      if (scratch_size >= 4) {
-        memset(scratch, 0, 4);
-        scratch[0] = 3;
-        scratch[2] = 0x80; // escritura protegida
-        reply->data = scratch; reply->data_len = 4; reply->status = 0;
+    case 0x1A: { // MODE SENSE(6)
+      // Windows necesita el descriptor de bloque (tamano de sector) junto con
+      // el bit de proteccion de escritura; sin él el volumen puede no montarse.
+      uint8_t page = cdb[2] & 0x3F;
+      bool all = (page == 0x3F);
+      uint32_t alloc = cdb[4];
+      if (scratch_size >= 12) {
+        memset(scratch, 0, scratch_size < 128 ? scratch_size : 128);
+        uint32_t pages = put_mode_pages(scratch + 12, scratch_size - 12, page, all,
+                                       2, 32, blocks / 64 ? blocks / 64 : 1);
+        uint32_t total = 4u + 8u + pages;
+        scratch[0] = (uint8_t)(total - 1); // bytes de modo que siguen
+        scratch[2] = 0x80;                 // escritura protegida
+        scratch[3] = 0x08;                 // longitud del descriptor de bloque
+        scratch[6] = (uint8_t)(blocks >> 16);
+        scratch[7] = (uint8_t)(blocks >> 8);
+        scratch[8] = (uint8_t)blocks;      // numero de bloques (24 bits)
+        scratch[10] = 0x02;
+        scratch[11] = 0x00;                // 512 bytes por bloque
+        if (alloc && total > alloc) total = alloc;
+        reply->data = scratch; reply->data_len = total; reply->status = 0;
       }
       break;
+    }
 
-    case 0x5A: // MODE SENSE(10)
-      if (scratch_size >= 8) {
-        memset(scratch, 0, 8);
-        scratch[1] = 6;
-        scratch[3] = 0x80;
-        reply->data = scratch; reply->data_len = 8; reply->status = 0;
+    case 0x5A: { // MODE SENSE(10)
+      uint8_t page = cdb[2] & 0x3F;
+      bool all = (page == 0x3F);
+      uint32_t alloc = get_be16(cdb + 8);
+      if (scratch_size >= 20) {
+        memset(scratch, 0, scratch_size < 128 ? scratch_size : 128);
+        uint32_t pages = put_mode_pages(scratch + 20, scratch_size - 20, page, all,
+                                       2, 32, blocks / 64 ? blocks / 64 : 1);
+        uint32_t total = 8u + 12u + pages;
+        put_be16(scratch, (uint16_t)(total - 2)); // bytes de modo que siguen
+        scratch[3] = 0x80;                  // escritura protegida
+        scratch[7] = 0x0C;                  // longitud del descriptor (12)
+        // En el descriptor de 12 bytes el recuento va en 4..7 y el tamano de
+        // bloque al final (10..11), como en el de 8 bytes.
+        put_be32(scratch + 12, blocks);     // numero de bloques
+        scratch[18] = 0x02;
+        scratch[19] = 0x00;                 // 512 bytes por bloque
+        if (alloc && total > alloc) total = alloc;
+        reply->data = scratch; reply->data_len = total; reply->status = 0;
       }
       break;
+    }
 
     case 0x1B: // START STOP UNIT
     case 0x1E: // PREVENT ALLOW MEDIUM REMOVAL
@@ -175,7 +263,8 @@ bool msc_scsi_command(const uint8_t *cbw, const uint8_t *image, uint32_t image_s
     case 0xA0: // REPORT LUNS
       if (scratch_size >= 16) {
         memset(scratch, 0, 16);
-        put_be32(scratch, 8);
+        put_be32(scratch, 8);   // longitud de la lista de LUNs
+        put_be32(scratch + 4, 1); // cuantas LUNs hay: decir 0 despista a Windows
         reply->data = scratch; reply->data_len = 16; reply->status = 0;
       }
       break;

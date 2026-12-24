@@ -8,9 +8,32 @@
 // Un solo banco: el USB de la Due tiene 4 KB de DPRAM y CDC+HID+MSC con
 // doble banco piden 4416 bytes; al configurar se cuelga la enumeracion.
 static uint32_t mscEpTypes[2] = {
-  EP_TYPE_BULK_OUT & ~(3u << 2),
-  EP_TYPE_BULK_IN & ~(3u << 2)
+  EP_TYPE_BULK_OUT & ~UOTGHS_DEVEPTCFG_EPBK_Msk,
+  EP_TYPE_BULK_IN & ~UOTGHS_DEVEPTCFG_EPBK_Msk
 };
+
+// Banco unico: los bits 2..3 de UOTGHS_DEVEPTCFG (EPBK) pasan a 1 banco, que
+// ahorra 1024 bytes de los 4 KB de DPRAM. La mascara no puede tocar EPDIR
+// (bit 8), EPSIZE (4..6), EPTYPE (11..12) ni ALLOC (bit 1); si alguien cambia
+// la expresion, esto falla al compilar en vez de colgar la enumeracion.
+static_assert(((EP_TYPE_BULK_IN & ~UOTGHS_DEVEPTCFG_EPBK_Msk) & UOTGHS_DEVEPTCFG_EPBK_Msk) == 0,
+              "msc: el endpoint IN debe quedar en banco unico");
+static_assert(((EP_TYPE_BULK_IN & ~UOTGHS_DEVEPTCFG_EPBK_Msk) & UOTGHS_DEVEPTCFG_EPDIR_IN) != 0,
+              "msc: la mascara borro la direccion IN");
+static_assert(((EP_TYPE_BULK_OUT & ~UOTGHS_DEVEPTCFG_EPBK_Msk) & UOTGHS_DEVEPTCFG_EPDIR_IN) == 0,
+              "msc: el endpoint OUT no puede quedar en IN");
+static_assert(((EP_TYPE_BULK_OUT & ~UOTGHS_DEVEPTCFG_EPBK_Msk) & UOTGHS_DEVEPTCFG_ALLOC) != 0,
+              "msc: la mascara borro el bit ALLOC");
+static_assert(((EP_TYPE_BULK_IN & ~UOTGHS_DEVEPTCFG_EPBK_Msk) & (0x7u << 4)) ==
+                  UOTGHS_DEVEPTCFG_EPSIZE_512_BYTE,
+              "msc: el tamano de paquete debe seguir siendo 512 bytes");
+
+// Espera maxima por paquete IN. Si el host aborta la transferencia (Windows
+// lo hace al recuperar el bot), UDD_Send se quedaria bloqueado para siempre
+// dentro del bucle: se prefiere abandonar el comando y seguir vivo.
+#ifndef MSC_SEND_TIMEOUT_MS
+#define MSC_SEND_TIMEOUT_MS 250
+#endif
 static bool hostSeen = false;
 static MscOsDetect osDetect;
 
@@ -67,7 +90,7 @@ public:
       if (state == DRAIN && (millis() - drainStart) > 5000) {
         uint8_t csw[13];
         msc_make_csw(drainTag, drainLeft, 1, csw);
-        USBD_Send(pluggedEndpoint + 1, csw, 13);
+        sendIn(pluggedEndpoint + 1, csw, 13);
         resetBot();
       }
       return;
@@ -103,13 +126,41 @@ private:
     state = IDLE;
   }
 
-  void sendZeros(uint32_t ep, uint32_t len) {
-    static const uint8_t zeros[512] = {0};
-    while (len) {
-      uint32_t n = len < sizeof(zeros) ? len : sizeof(zeros);
-      USBD_Send(ep, zeros, n);
-      len -= n;
+  // Un paquete bulk IN, con límite de espera. USBD_Send() interna espera a que
+  // el banco quede libre sin timeout: si el host se fue, el bucle del core se
+  // cuelga y la Due deja de responder tambien por CDC y por teclado. Aqui se
+  // replica la secuencia del core (esperar TXINI, volcar el FIFO, comprometer
+  // el banco) pero abandonando si el host desaparece.
+  bool sendPacket(uint32_t ep, const uint8_t *src, uint32_t len) {
+    if (!USBDevice.configured()) return false;
+    unsigned long t0 = millis();
+    while (!Is_udd_in_send(ep)) {
+      if (!USBDevice.configured()) return false;
+      if ((unsigned long)(millis() - t0) > MSC_SEND_TIMEOUT_MS) return false;
     }
+    volatile uint8_t *fifo = udd_get_endpoint_fifo_access8(ep);
+    for (uint32_t i = 0; i < len; i++) fifo[i] = src ? src[i] : 0;
+    udd_ack_in_send(ep);
+    udd_ack_fifocon(ep);
+    return true;
+  }
+
+  // Fase de datos IN completa: paquetes de hasta MSC_MAX_PACKET y, si la
+  // longitud es multiplo del tamano de paquete, un ultimo paquete de tamano
+  // cero (ZLP). Sin ese ZLP Windows no cierra la fase y la unidad no se monta;
+  // Linux mira la longitud del CBW y por eso alli si funciona. len==0 manda un ZLP.
+  bool sendIn(uint32_t ep, const uint8_t *src, uint32_t len) {
+    MscDataPhase plan;
+    msc_plan_in(len, MSC_MAX_PACKET, &plan);
+    if (len == 0) return sendPacket(ep, src, 0);
+    const uint8_t *p = src;
+    for (uint32_t i = 0; i < plan.packets; i++) {
+      uint32_t n = (i + 1 == plan.packets) ? plan.last_len : MSC_MAX_PACKET;
+      if (!sendPacket(ep, p, n)) return false;
+      if (p) p += n;
+    }
+    if (plan.zlp && !sendPacket(ep, src, 0)) return false;
+    return true;
   }
 
   void drainOut() {
@@ -127,7 +178,7 @@ private:
       uint8_t csw[13];
       msc_make_csw(drainTag, 0, 1, csw);
       resetBot();
-      USBD_Send(pluggedEndpoint + 1, csw, 13);
+      sendIn(pluggedEndpoint + 1, csw, 13);
     }
   }
 
@@ -156,16 +207,21 @@ private:
     if (reply.expected > 0) {
       if (reply.status == 0 && reply.data && reply.data_len > 0) {
         uint32_t n = reply.data_len < reply.expected ? reply.data_len : reply.expected;
-        USBD_Send(pluggedEndpoint + 1, reply.data, n);
+        if (!sendIn(pluggedEndpoint + 1, reply.data, n)) {
+          resetBot(); // el host se fue: nada a que responder
+          return;
+        }
         sent = n;
+      } else if (!sendIn(pluggedEndpoint + 1, 0, reply.expected)) {
+        resetBot();
+        return;
       } else {
-        sendZeros(pluggedEndpoint + 1, reply.expected);
         sent = reply.expected;
       }
     }
     uint8_t csw[13];
     msc_make_csw(tag, reply.expected - sent, reply.status, csw);
-    USBD_Send(pluggedEndpoint + 1, csw, 13);
+    sendIn(pluggedEndpoint + 1, csw, 13);
   }
 };
 
