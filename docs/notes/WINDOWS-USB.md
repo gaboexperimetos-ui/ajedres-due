@@ -33,11 +33,15 @@ Linux del proyecto funcionaba. Debajo, lo comprobado contra el core
    y el firmware sigue vivo.
 4. **Combinaciones de teclas HID mal codificadas** en la via de arranque:
    `kbd.cpp` usaba su propio mapa de modificadores (`shift=1, ctrl=2, alt=4`)
-   en lugar del bitmap HID real (`LSHIFT=0x01, LCTRL=0x04, LALT=0x10, LGUI=0x40`)
+   en lugar del bitmap HID real (`LSHIFT=0x02, LCTRL=0x01, LALT=0x04, LGUI=0x08`)
    y mandaba `0x3B` creyendo que era F2 (es F1). Win+R salia con la tecla
    Windows ignorada: el resultado era texto tipeado en la ventana activa, nada
    de cuadro Ejecutar. La logica esta ahora en `chess/kbd_core.cpp` y la prueban
    `tests/kbd_test.cpp`.
+   Las tablas de layout se validaron despues contra Windows (`KBDLA`, `KBDSP`,
+   `KBDUS` de kbdlayout.info) y XKB: `@` en LatAm es AltGr+Q (no AltGr+2),
+   `|` en LatAm es la tecla TLDE directa (no AltGr+1), `~` en LatAm es
+   AltGr+tecla `+` (no AltGr+4), y `\` en ES es AltGr+TLDE (no AltGr+`?`).
 5. **MODE SENSE sin block descriptor y REPORT LUNS vacio.** Windows valida esas
    respuestas antes de montar; Linux es mucho mas tolerante. El tamano de bloque
    reportado tiene que coincidir con el BPB de la imagen (512) o el sistema de
@@ -97,9 +101,10 @@ Linux del proyecto funcionaba. Debajo, lo comprobado contra el core
 
 ## Lo que sigue sin poder comprobar aqui
 
-Nada de esto se ha probado con hardware ni con un Windows real: no hay placa en
-este entorno y `arduino-cli` no esta instalado. Las garantias son las pruebas
-del PC (`make check`: motor, protocolo, MSC, teclado, FAT12, lanzadores y tipado
-del firmware contra cabeceras simuladas) mas la lectura del codigo del core.
-Falta, en una placa real: enumeracion en Windows 10/11, montaje de la unidad,
-ejecucion de `ABRIR.CMD` y apertura del COM.
+El firmware `ddf2873` ya esta flasheado en la Due por el puerto Programming y
+responde por serie (`ping` -> `pong`, `kbd info` con layout `la`). Mover el cable
+al **USB Native** (`2341:003e`) no requiere reflashear.
+Falta la prueba en un Windows 10/11 real: enumeracion HID/MSC por el puerto
+Native (el Programming solo da CDC con un ATmega16U2), montaje de la unidad
+`AJEDREZ`, ejecucion de `ABRIR.CMD` y apertura del puente HTTP/COM. El firmware
+actual compila y pasa `make check`, pero no hay evidencia en vivo de Windows.
