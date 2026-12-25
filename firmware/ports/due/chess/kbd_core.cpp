@@ -26,20 +26,22 @@ struct KbdSpec {
   uint8_t mods;
 };
 
-// Espanol de Latinoamerica (XKB "latam"): digitos sin Shift; # va con Shift
-// y la fila de simbolos sigue la distribucion estadounidense.
+// Espanol de Latinoamerica (Windows KBDLA / XKB "latam"): digitos sin Shift;
+// # con Shift; @ = AltGr+Q, | = tecla TLDE directa y ~ = AltGr+tecla +.
 const KbdSpec kLa[] = {
   {' ', 0x2C, NO},   {'!', 0x1E, SH},  {'"', 0x1F, SH},  {'#', 0x20, SH},
   {'$', 0x21, SH},   {'%', 0x22, SH},  {'&', 0x23, SH},  {'\'', 0x2D, NO},
   {'(', 0x25, SH},   {')', 0x26, SH},  {'*', 0x30, SH},  {'+', 0x30, NO},
   {',', 0x36, NO},   {'-', 0x38, NO},  {'.', 0x37, NO},  {'/', 0x24, SH},
   {':', 0x37, SH},   {';', 0x36, SH},  {'<', 0x64, NO},  {'=', 0x27, SH},
-  {'>', 0x64, SH},   {'?', 0x2D, SH},  {'@', 0x1F, AG},  {'[', 0x34, SH},
-  {'\\', 0x2D, AG},  {']', 0x31, SH},  {'_', 0x38, SH},
-  {'{', 0x34, NO},   {'|', 0x1E, AG},  {'}', 0x31, NO},  {'~', 0x21, AG},
+  {'>', 0x64, SH},   {'?', 0x2D, SH},  {'@', 0x14, AG},  {'[', 0x34, SH},
+  {'\\', 0x2D, AG},  {']', 0x31, SH},  {'^', 0x34, AG},  {'_', 0x38, SH},
+  {'`', 0x31, AG},   {'{', 0x34, NO},  {'|', 0x35, NO},  {'}', 0x31, NO},
+  {'~', 0x30, AG},
 };
 
-// Espanol de Espana (ISO): digitos sin Shift, simbolos con Shift o AltGr.
+// Espanol de Espana (Windows KBDSP / XKB "es" ISO): digitos sin Shift,
+// simbolos con Shift o AltGr; \ = AltGr+TLDE y [ ] con AltGr.
 const KbdSpec kEs[] = {
   {' ', 0x2C, NO},   {'!', 0x1E, SH},  {'"', 0x1F, SH},  {'#', 0x20, AG},
   {'$', 0x21, SH},   {'%', 0x22, SH},  {'&', 0x23, SH},  {'\'', 0x2D, NO},
@@ -47,8 +49,9 @@ const KbdSpec kEs[] = {
   {',', 0x36, NO},   {'-', 0x38, NO},  {'.', 0x37, NO},  {'/', 0x24, SH},
   {':', 0x37, SH},   {';', 0x36, SH},  {'<', 0x64, NO},  {'=', 0x27, SH},
   {'>', 0x64, SH},   {'?', 0x2D, SH},  {'@', 0x1F, AG},  {'[', 0x2F, AG},
-  {'\\', 0x2D, AG},  {']', 0x30, AG},  {'_', 0x38, SH},
-  {'{', 0x34, AG},   {'|', 0x1E, AG},  {'}', 0x31, AG},  {'~', 0x21, AG},
+  {'\\', 0x35, AG},  {']', 0x30, AG},  {'^', 0x2F, SH},  {'_', 0x38, SH},
+  {'`', 0x2F, NO},   {'{', 0x34, AG},  {'|', 0x1E, AG},  {'}', 0x31, AG},
+  {'~', 0x21, AG},
 };
 
 // Ingles US (ANSI/ISO).
