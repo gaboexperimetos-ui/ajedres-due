@@ -9,7 +9,9 @@
 // Tras montar la unidad emula un teclado HID para abrir el tablero: Win+R +
 // ABRIR.CMD en Windows, Ctrl+Alt+T (o Alt+F2) + ABRIR.SH en Linux.
 // KBD_DISABLE=1 lo quita del todo.
+#if !KBD_DISABLE
 static const char *kbdName(uint8_t layout);
+#endif
 
 // Consola: USB nativo si esta conectado; si no, la UART del puerto
 // Programming (emuladores y monitor serie clasico).
@@ -71,7 +73,7 @@ static const char *kbdName(uint8_t layout);
 static char linea[160];
 static int largo = 0;
 static char respuesta[200];
-#ifndef KBD_DISABLE
+#if !KBD_DISABLE
 static unsigned long host_at = 0;
 static unsigned long media_at = 0;
 static unsigned long kbd_last = 0;
@@ -88,7 +90,7 @@ Stream &consola() {
   return SerialUSB ? (Stream &)SerialUSB : (Stream &)Serial;
 }
 
-#ifndef KBD_DISABLE
+#if !KBD_DISABLE
 static const char *kbdLayoutName() { return kbdName(KBD_LAYOUT); }
 
 // Estrategia del intento n. Cada distribucion que no acierta cuesta unos 3 s de
@@ -170,7 +172,7 @@ void loop() {
     if (c == '\r') continue;
     if (c == '\n') {
       linea[largo] = 0;
-#ifndef KBD_DISABLE
+#if !KBD_DISABLE
       // Un comando tras el tecleado confirma que el servidor abrio el puerto.
       if (largo && kbd_started) kbd_acked = true;
       if (largo && !strcmp(linea, "kbd off")) {
@@ -267,7 +269,7 @@ void loop() {
       linea[largo++] = c;
     }
   }
-#ifndef KBD_DISABLE
+#if !KBD_DISABLE
   if (!kbd_disabled && (msc_host_seen() || kbd_force)) {
     if (!host_at) host_at = millis();
     if (!media_at && msc_media_read()) media_at = msc_media_at();

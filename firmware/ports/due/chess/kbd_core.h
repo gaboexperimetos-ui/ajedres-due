@@ -7,17 +7,19 @@
 // la secuencia de teclas. Sin dependencias de Arduino para poder probarla en
 // el PC (tests/kbd_test.cpp).
 //
-// Bitmap de modificadores (HID Usage Page 0x07, "Keyboard Modifier").
-// El orden de los bits es fijo y NO es el de "shift=1, ctrl=2, alt=4...":
-// usar estas constantes, nunca literales.
+// Bitmap de modificadores (HID Usage Page 0x07, "Keyboard Modifier"):
+// bit 0 = 0xE0 LeftCtrl, bit 1 = 0xE1 LeftShift, bit 2 = 0xE2 LeftAlt,
+// bit 3 = 0xE3 LeftGui, bit 4 = 0xE4 RightCtrl, bit 5 = 0xE5 RightShift,
+// bit 6 = 0xE6 RightAlt (AltGr), bit 7 = 0xE7 RightGui.
+// Usar estas constantes, nunca literales.
 #define KBD_MOD_NONE 0x00
-#define KBD_MOD_LSHIFT 0x01
-#define KBD_MOD_RSHIFT 0x02
-#define KBD_MOD_LCTRL 0x04
-#define KBD_MOD_RCTRL 0x08
-#define KBD_MOD_LALT 0x10
-#define KBD_MOD_RALT 0x20 // AltGr
-#define KBD_MOD_LGUI 0x40 // tecla Windows
+#define KBD_MOD_LCTRL 0x01
+#define KBD_MOD_LSHIFT 0x02
+#define KBD_MOD_LALT 0x04
+#define KBD_MOD_LGUI 0x08
+#define KBD_MOD_RCTRL 0x10
+#define KBD_MOD_RSHIFT 0x20
+#define KBD_MOD_RALT 0x40 // AltGr
 #define KBD_MOD_RGUI 0x80
 
 // Usages HID de las teclas que usan las combinaciones.

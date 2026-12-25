@@ -1,7 +1,7 @@
 // Prueba la logica pura del tecleado HID (kbd_core). Aqui es donde el firmware
-// fallaba en Windows: los modificadores estaban numerados mal (0x08 es Control
-// derecho, no Windows) y pressRaw() recibia (usage, mods) al reves, asi que la
-// Due mandaba Ctrl+R y basura en lugar de Win+R + el comando.
+// fallaba en Windows: los modificadores no seguian el bitmap HID (0x08 es la
+// tecla Windows, no Control) y pressRaw() recibia (usage, mods) al reves, asi
+// que la Due mandaba otra combinacion y basura en lugar de Win+R + comando.
 #include "../chess/kbd_core.h"
 #include <cstdio>
 #include <cstring>
@@ -265,6 +265,10 @@ static void checkFirmwareCommands() {
 
 int main() {
   // -- modificadores segun la tabla de usos HID
+  check("bitmap HID de modificadores",
+        KBD_MOD_LCTRL == 0x01 && KBD_MOD_LSHIFT == 0x02 && KBD_MOD_LALT == 0x04 &&
+        KBD_MOD_LGUI == 0x08 && KBD_MOD_RCTRL == 0x10 && KBD_MOD_RSHIFT == 0x20 &&
+        KBD_MOD_RALT == 0x40 && KBD_MOD_RGUI == 0x80);
   KbdKey winR = kbd_combo_for(KBD_MODE_WIN_RUN);
   check("win+r usa tecla Windows", winR.mods == KBD_MOD_LGUI && winR.usage == KBD_KEY_R);
   KbdKey term = kbd_combo_for(KBD_MODE_LINUX_TERM);
@@ -279,9 +283,17 @@ int main() {
   KbdKey dgt = kbd_key_for(KBD_LAYOUT_US, '5');
   check("5 en US sin shift", dgt.usage == 0x22 && dgt.mods == 0);
   KbdKey dgtEs = kbd_key_for(KBD_LAYOUT_ES, '5');
-  check("5 en espanol con shift", dgtEs.usage == 0x22 && dgtEs.mods == KBD_MOD_LSHIFT);
+  check("5 en espanol sin shift", dgtEs.usage == 0x22 && dgtEs.mods == 0);
   KbdKey pctEs = kbd_key_for(KBD_LAYOUT_ES, '%');
-  check("% en espanol sin shift", pctEs.usage == 0x22 && pctEs.mods == 0);
+  check("% en espanol con shift", pctEs.usage == 0x22 && pctEs.mods == KBD_MOD_LSHIFT);
+  KbdKey parEs = kbd_key_for(KBD_LAYOUT_ES, '(');
+  check("( en espanol con shift", parEs.usage == 0x25 && parEs.mods == KBD_MOD_LSHIFT);
+  KbdKey slashEs = kbd_key_for(KBD_LAYOUT_ES, '/');
+  check("/ en espanol con shift", slashEs.usage == 0x24 && slashEs.mods == KBD_MOD_LSHIFT);
+  KbdKey bsLa = kbd_key_for(KBD_LAYOUT_LA, '\\');
+  check("\\ en latino = AltGr + tecla de ?", bsLa.usage == 0x2D && bsLa.mods == KBD_MOD_RALT);
+  KbdKey bsEs = kbd_key_for(KBD_LAYOUT_ES, '\\');
+  check("\\ en espanol = AltGr + tecla de ?", bsEs.usage == 0x2D && bsEs.mods == KBD_MOD_RALT);
   KbdKey pctUs = kbd_key_for(KBD_LAYOUT_US, '%');
   check("% en US con shift", pctUs.usage == 0x22 && pctUs.mods == KBD_MOD_LSHIFT);
   KbdKey sep = kbd_key_for(KBD_LAYOUT_US, ':');
