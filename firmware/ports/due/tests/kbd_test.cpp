@@ -204,6 +204,7 @@ static void checkFirmwareLadder() {
   check(label, rowsN >= 4);
 
   uint8_t winLayouts = 0;
+  uint8_t linuxLayouts = 0;
   for (uint8_t i = 0; i < rowsN; i++) {
     std::string cmd;
     if (!resolveText(rows[i].text, &cmd)) {
@@ -217,10 +218,12 @@ static void checkFirmwareLadder() {
     std::snprintf(label, sizeof(label), "fila %u: cabe en los pasos", i);
     check(label, countSteps(rows[i].layout, rows[i].mode, cmd.c_str()) <= KBD_SEQ_MAX_STEPS);
     if (rows[i].mode == KBD_MODE_WIN_RUN) winLayouts |= (uint8_t)(1u << rows[i].layout);
+    else linuxLayouts |= (uint8_t)(1u << rows[i].layout);
   }
   // La gracia del asunto: en Windows se prueban las tres distribuciones sin
   // reflashear. Si alguien recorta la escalera y deja una fuera, esto avisa.
   check("la escalera cubre los 3 layouts en Win+R", winLayouts == 0x07);
+  check("la escalera cubre los 3 layouts en Linux", linuxLayouts == 0x07);
 }
 
 static void checkFirmwareCommands() {

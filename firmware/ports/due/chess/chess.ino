@@ -57,7 +57,7 @@ static const char *kbdName(uint8_t layout);
 #define KBD_RETRY_MAX_MS 20000
 #endif
 #ifndef KBD_TRIES
-#define KBD_TRIES 6
+#define KBD_TRIES 10
 #endif
 // Espera entre intentos mientras se esta adivinando la distribucion del teclado.
 // Es corta a proposito: si el primer tecleado era del layout equivocado, no hace
@@ -65,9 +65,10 @@ static const char *kbdName(uint8_t layout);
 #ifndef KBD_GUESS_MS
 #define KBD_GUESS_MS 5000
 #endif
-// Cuantos intentos entran todavia en la fase de adivinanza de layout.
+// Cuantos intentos entran todavia en la fase de adivinanza de layout
+// (3 layouts x 2 vias de Linux = 6).
 #ifndef KBD_GUESS_TRIES
-#define KBD_GUESS_TRIES 3
+#define KBD_GUESS_TRIES 6
 #endif
 
 static char linea[160];
@@ -106,14 +107,20 @@ static const KbdTry kbdWin[] = {
   {KBD_LAYOUT_LA, KBD_MODE_WIN_RUN, KBD_OPEN_ALL},
 };
 
-// Host sin reconocer: se alternan las vias, porque teclear la secuencia del otro
-// sistema no hace nada y cubre una deteccion fallida.
+// Host sin reconocer (Linux: no pide el descriptor de cadena 0xEE): primero
+// Linux en las tres distribuciones y las dos vias (terminal y Alt+F2), porque
+// teclear el comando con el layout equivocado no ejecuta nada. Windows queda al
+// final por si la deteccion fallase.
 static const KbdTry kbdAny[] = {
+  {KBD_LAYOUT_LA, KBD_MODE_LINUX_TERM, KBD_LINUX_CMD},
+  {KBD_LAYOUT_US, KBD_MODE_LINUX_TERM, KBD_LINUX_CMD},
+  {KBD_LAYOUT_ES, KBD_MODE_LINUX_TERM, KBD_LINUX_CMD},
+  {KBD_LAYOUT_LA, KBD_MODE_LINUX_RUN, KBD_LINUX_RUN},
+  {KBD_LAYOUT_US, KBD_MODE_LINUX_RUN, KBD_LINUX_RUN},
+  {KBD_LAYOUT_ES, KBD_MODE_LINUX_RUN, KBD_LINUX_RUN},
   {KBD_LAYOUT_LA, KBD_MODE_WIN_RUN, KBD_OPEN_URL},
   {KBD_LAYOUT_US, KBD_MODE_WIN_RUN, KBD_OPEN_URL},
-  {KBD_LAYOUT_LA, KBD_MODE_LINUX_TERM, KBD_LINUX_CMD},
   {KBD_LAYOUT_ES, KBD_MODE_WIN_RUN, KBD_OPEN_URL},
-  {KBD_LAYOUT_LA, KBD_MODE_LINUX_RUN, KBD_LINUX_RUN},
   {KBD_LAYOUT_LA, KBD_MODE_WIN_RUN, KBD_OPEN_ALL},
 };
 
