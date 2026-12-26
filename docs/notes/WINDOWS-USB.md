@@ -59,6 +59,12 @@ Linux del proyecto funcionaba. Debajo, lo comprobado contra el core
   en `%LOCALAPPDATA%\AjedrezDue`, reutilizacion de un servidor ya vivo, lista
   blanca de comandos identica a la de `SERVIDOR.PY` y cierre tras 60 min sin
   peticiones.
+- **Auto-apertura en Linux por layout.** El plan para host desconocido (Linux no
+  pide el descriptor de cadena `0xEE`) solo probaba `KBD_LINUX_CMD` con el
+  layout LatAm; en un PC con layout US o ES el `/` o el `|` salian mal y el
+  comando no ejecutaba nada. Ahora prueba las tres distribuciones con las dos
+  vias (`Ctrl+Alt+T` y `Alt+F2`), y deja los intentos de Windows al final como
+  respaldo por si fallase la deteccion.
 - `tools/mkfat.py` valida la imagen antes de escribir el header (`validate_sources`
   y `validate_image`): BPB, geometria, cadenas, FAT espejo, cadenas de clusters,
   fechas DOS y que los archivos de Windows esten en ASCII/CRLF. Un build roto no
